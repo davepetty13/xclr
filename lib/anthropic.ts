@@ -14,6 +14,13 @@ export const MODELS = {
 
 export type ModelJob = keyof typeof MODELS;
 
+// Sonnet 5.5 rejects a forced tool_choice ("tool"/"any" → 400), so for it the
+// structured-output tool is offered with tool_choice "auto" plus a firm
+// instruction, and generateJson retries once if no tool call comes back.
+export function supportsForcedTool(model: string): boolean {
+  return !model.startsWith("claude-sonnet-5");
+}
+
 // USD per million tokens. Haiku 5.5's price is for prompts under 100k tokens —
 // Xclr prompts are ~3–8k, so the higher tier never applies.
 const PRICES: Record<string, { in: number; out: number; cacheRead: number; cacheWrite: number }> = {

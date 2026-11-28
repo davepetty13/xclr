@@ -1,6 +1,6 @@
 import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
-import { MODELS, type ModelJob } from "@/lib/anthropic";
+import { MODELS, supportsForcedTool, type ModelJob } from "@/lib/anthropic";
 import { createMessage, type UsageTrack } from "@/lib/ai-call";
 
 // `limited` = this month's AI limit is used up (the API was not called).
@@ -38,31 +38,52 @@ export async function generateJson(opts: {
   track?: Omit<UsageTrack, "label">;
 }): Promise<AiJsonResult> {
   const model = MODELS[opts.job];
-  const r = await createMessage(
-    {
-      model,
-      max_tokens: opts.maxTokens,
-      system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }],
-      ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
-      tools: [
-        {
-          name: opts.toolName,
-          description: "Return the result as structured JSON via this tool.",
-          input_schema: opts.schema as Anthropic.Tool.InputSchema,
-        },
-      ],
-      tool_choice: { type: "tool", name: opts.toolName },
-      messages: [{ role: "user", content: opts.user }],
-    },
-    {
-      label: `generateJson:${opts.toolName}`,
-      deadline: opts.deadline,
-      track: opts.track ? { ...opts.track, label: opts.job } : undefined,
-    }
-  );
+  const forced = supportsForcedTool(model);
+  const tag = `[generateJson:${opts.toolName}]`;
+
+  const call = () =>
+    createMessage(
+      {
+        model,
+        max_tokens: opts.maxTokens,
+        system: [
+          { type: "text", text: opts.system, cache_control: { type: "ephemeral" } },
+          ...(forced
+            ? []
+            : [
+                {
+                  type: "text" as const,
+                  text: `Reply ONLY by calling the ${opts.toolName} tool exactly once with the complete result. Do not write any other text.`,
+                },
+              ]),
+        ],
+        ...(opts.effort ? { output_config: { effort: opts.effort } } : {}),
+        tools: [
+          {
+            name: opts.toolName,
+            description: "Return the result as structured JSON via this tool.",
+            input_schema: opts.schema as Anthropic.Tool.InputSchema,
+          },
+        ],
+        tool_choice: forced ? { type: "tool", name: opts.toolName } : { type: "auto" },
+        messages: [{ role: "user", content: opts.user }],
+      },
+      {
+        label: `generateJson:${opts.toolName}`,
+        deadline: opts.deadline,
+        track: opts.track ? { ...opts.track, label: opts.job } : undefined,
+      }
+    );
+
+  let r = await call();
+  // Without a forced tool choice the model can (rarely) answer in plain text;
+  // ask once more before giving up.
+  if (!forced && r.ok && !r.message.content.some((b) => b.type === "tool_use") && r.message.stop_reason !== "max_tokens") {
+    console.error(`${tag} no tool call on auto tool_choice; retrying once`);
+    r = await call();
+  }
   if (!r.ok) return { ok: false, error: r.error, ...(r.kind === "limit" ? { limited: true } : {}) };
   const message = r.message;
-  const tag = `[generateJson:${opts.toolName}]`;
 
   if (message.stop_reason === "refusal") {
     console.error(`${tag} refusal stop_details=${JSON.stringify(message.stop_details ?? null)}`);
