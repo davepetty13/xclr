@@ -168,6 +168,43 @@ export function ProgramBuilder({
         >
           Try again
         </button>
+
+        {/* A way forward that isn't just the same button: change the note
+            (or clear it) and rebuild, or leave for now. */}
+        <div className="mt-8 w-full text-left">
+          <p className="mb-1.5 text-xs font-bold text-muted">Your note to Xclr (optional)</p>
+          <AutoGrowTextarea
+            ariaLabel="Your note to Xclr"
+            value={notes}
+            onChange={setNotes}
+            placeholder="e.g. I only have a kettlebell at home"
+          />
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => void saveAndRegenerate()} className="btn-secondary text-sm">
+              Save note &amp; try again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNotes("");
+                void (async () => {
+                  const r = await saveTrainingNotes("").catch(() => null);
+                  if (r && r.ok) void build();
+                  else setError("Couldn't clear the note — check your connection and try again.");
+                })();
+              }}
+              className="btn-secondary text-sm"
+            >
+              Clear note &amp; try again
+            </button>
+          </div>
+        </div>
+        <form action="/auth/signout" method="post" className="mt-6">
+          <button type="submit" className="min-h-10 text-sm font-semibold text-ink underline">
+            Leave for now — sign out
+          </button>
+        </form>
+        <p className="mt-1 text-xs text-muted">Your answers are saved. Sign in again any time to finish.</p>
       </main>
     );
   }

@@ -8,7 +8,7 @@ import { getUserTz } from "@/lib/goal-change";
 import { todayLocal } from "@/lib/time";
 import {
   PROGRAM_JSON_SCHEMA,
-  validateProgram,
+  validateProgram, describeProgramShape,
   type GeneratedProgram,
 } from "@/lib/program-schema";
 import {
@@ -100,7 +100,10 @@ export async function generateProgram(): Promise<GenerateResult> {
   });
   if (!r.ok) return { ok: false, error: r.error };
   const result = validateProgram(r.data);
-  if (!result.ok) return { ok: false, error: result.error };
+  if (!result.ok) {
+    console.error(`[program] rejected: ${result.error} ${describeProgramShape(r.data)}`);
+    return { ok: false, error: `${result.error} Tap Try again — it usually works on the next go.` };
+  }
   return { ok: true, program: result.program };
 }
 

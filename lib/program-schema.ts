@@ -168,10 +168,42 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
 }
 
+// Without a forced tool call (Sonnet 5.5), the model sometimes sends nested
+// parts as JSON text ("days": "[{...}]") instead of real arrays/objects.
+// Unwrap those before validating.
+function unwrap(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (!(t.startsWith("{") || t.startsWith("["))) return v;
+  try {
+    return JSON.parse(t);
+  } catch {
+    return v;
+  }
+}
+
+// Short, data-free description of why a program was rejected (for logs).
+export function describeProgramShape(input: unknown): string {
+  const r = unwrap(input) as Record<string, unknown> | null;
+  if (!r || typeof r !== "object") return `root=${typeof input}`;
+  const days = unwrap(r.days);
+  return `keys=${Object.keys(r).join(",")} program=${typeof unwrap(r.program)} days=${Array.isArray(days) ? `array(${days.length})` : typeof days}`;
+}
+
 export function validateProgram(input: unknown): ValidationResult {
+  input = unwrap(input);
   if (!input || typeof input !== "object")
     return { ok: false, error: "Program was empty." };
-  const root = input as Record<string, unknown>;
+  const root = { ...(input as Record<string, unknown>) };
+  root.program = unwrap(root.program);
+  root.days = unwrap(root.days);
+  root.flags = unwrap(root.flags);
+  if (Array.isArray(root.days)) {
+    root.days = (root.days as unknown[]).map((d) => {
+      const day = unwrap(d) as Record<string, unknown>;
+      return day && typeof day === "object" ? { ...day, exercises: unwrap(day.exercises) } : day;
+    });
+  }
 
   const p = root.program as Record<string, unknown> | undefined;
   const name = str(p?.name);
@@ -196,7 +228,7 @@ export function validateProgram(input: unknown): ValidationResult {
 
     const exList = Array.isArray(d.exercises) ? d.exercises : [];
     const exercises: GeneratedExercise[] = exList.map((rawEx, i) => {
-      const e = rawEx as Record<string, unknown>;
+      const e = (unwrap(rawEx) ?? {}) as Record<string, unknown>;
       const loadType = str(e.suggested_load_type);
       return {
         exercise: str(e.exercise) ?? "Exercise",
