@@ -99,7 +99,16 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
 
   // Accept a comma as the decimal mark (some phone keyboards type "175,5").
   const num = (v: string) => Number(String(v).trim().replace(",", "."));
-  const heightNum = num(data.height_cm);
+  // The cm box also understands feet typed by habit: 5'9, 5 ft 9, 5ft9in.
+  const feetInCm = (v: string): number | null => {
+    const m = String(v)
+      .trim()
+      .match(/^([3-8])\s*(?:'|’|ft|feet|foot)\s*(\d{1,2}(?:[.,]\d+)?)?\s*(?:"|”|''|in|inch|inches)?$/i);
+    if (!m) return null;
+    return Math.round(ftInToCm(Number(m[1]), Number((m[2] ?? "0").replace(",", "."))) * 10) / 10;
+  };
+  const typedFeetCm = data.height_unit === "cm" ? feetInCm(data.height_cm) : null;
+  const heightNum = typedFeetCm ?? num(data.height_cm);
   const currentNum = num(data.current_weight);
   const unitSuffix = data.weight_unit;
 
@@ -258,6 +267,9 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
                 </div>
               </div>
             )}
+            {typedFeetCm != null && ok ? (
+              <p className="text-sm font-semibold text-green">That&apos;s {typedFeetCm} cm.</p>
+            ) : null}
             {data.height_cm.trim() !== "" && !ok ? (
               <p role="alert" className="text-sm font-semibold text-ember-text">
                 {data.height_unit === "cm" && heightNum >= 3 && heightNum <= 8.5
