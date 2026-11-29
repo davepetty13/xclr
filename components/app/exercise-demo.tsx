@@ -26,7 +26,11 @@ function usePrefersReducedMotion(): boolean {
 export function ExerciseDemo({ motion }: { motion: MotionDef }) {
   const gRef = useRef<SVGGElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
-  const reduced = usePrefersReducedMotion();
+  const prefersReduced = usePrefersReducedMotion();
+  // Phones with "Reduce Motion" on (or Low Power Mode on some) start on a
+  // still frame; a tap on Play still plays it — the person asked for it.
+  const [playAnyway, setPlayAnyway] = useState(false);
+  const reduced = prefersReduced && !playAnyway;
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(false);
   const still = useMemo(() => poseToSvg(motion, stillTime(motion)), [motion]);
@@ -83,7 +87,18 @@ export function ExerciseDemo({ motion }: { motion: MotionDef }) {
         <g ref={gRef} dangerouslySetInnerHTML={{ __html: still }} />
       </svg>
       <span className="mark mark-green absolute left-2.5 top-2.5">Drawn by the app · no video</span>
-      {!reduced ? (
+      {reduced ? (
+        <button
+          type="button"
+          onClick={() => {
+            setPlayAnyway(true);
+            setPaused(false);
+          }}
+          className="absolute bottom-2 right-2 min-h-[40px] min-w-[40px] rounded-control bg-card px-3 text-xs font-bold text-ink shadow-card"
+        >
+          ▶ Play move
+        </button>
+      ) : (
         <button
           type="button"
           onClick={() => setPaused((p) => !p)}
@@ -92,7 +107,7 @@ export function ExerciseDemo({ motion }: { motion: MotionDef }) {
         >
           {paused ? "Play" : "Pause"}
         </button>
-      ) : null}
+      )}
     </div>
   );
 }
