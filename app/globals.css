@@ -58,6 +58,17 @@
   --shadow-pop: inset 0 1px 0 #ffffff, 0 2px 6px rgba(31, 31, 35, 0.08),
     0 40px 80px -20px rgba(20, 20, 24, 0.45);
   --scrim: rgba(20, 20, 24, 0.34);
+
+  /* exercise demos ("Show move"): code-drawn figure + equipment */
+  --figure: #2a3a31; /* body + near leg */
+  --figure-limb: #3d5045; /* near arm, a touch lighter so it reads over the torso */
+  --figure-far: #7d8a81; /* far-side limbs, lighter for depth */
+  --figure-prop: #e0603a; /* hand-held weights */
+  --figure-prop-dark: #b4421f;
+  --figure-kit: #d3d4cd; /* benches, boxes, machines */
+  --figure-kit-dark: #9fa59d;
+  --figure-shadow: rgba(22, 33, 27, 0.16);
+  --figure-stage: #eef0ed;
 }
 
 body {

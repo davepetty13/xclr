@@ -7,6 +7,7 @@ import { formatLoad, loadUnitLabel, type LoadType } from "@/lib/program-schema";
 import { getSessionShare } from "@/app/(app)/workout/share-actions";
 import { ShareSheet } from "@/components/app/share-sheet";
 import type { ShareBundle } from "@/lib/share-cards";
+import { ExerciseHelp } from "@/components/app/exercise-demo";
 
 export type LogExercise = {
   // Row key for this day's list: the program_exercise id, a "This week only"
@@ -373,6 +374,10 @@ export function LogSession({
         {ex.coach_note ? (
           <p className="text-xs font-medium text-green">Coach: {ex.coach_note}</p>
         ) : null}
+
+        {/* Watch how (YouTube search) + Show move (code-drawn demo). Keyed by row
+            so switching exercise collapses the demo again. */}
+        <ExerciseHelp key={ex.rowKey} name={ex.name} />
 
         <div className="flex flex-wrap gap-1.5">
           {Array.from({ length: count }).map((_, i) => {
