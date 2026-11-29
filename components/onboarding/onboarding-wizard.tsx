@@ -97,8 +97,10 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
   const toggle = (list: string[], value: string): string[] =>
     list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
-  const heightNum = Number(data.height_cm);
-  const currentNum = Number(data.current_weight);
+  // Accept a comma as the decimal mark (some phone keyboards type "175,5").
+  const num = (v: string) => Number(String(v).trim().replace(",", "."));
+  const heightNum = num(data.height_cm);
+  const currentNum = num(data.current_weight);
   const unitSuffix = data.weight_unit;
 
   async function finish() {
@@ -111,7 +113,7 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
       height_cm: heightNum,
       weight_unit: data.weight_unit,
       current_weight: currentNum,
-      goal_weight: Number(data.goal_weight),
+      goal_weight: num(data.goal_weight),
       primary_goal: data.primary_goal ?? "",
       sports: data.sports,
       training_days_per_week: data.training_days_per_week,
@@ -169,7 +171,7 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
     const switchHeightUnit = (unit: "cm" | "ftin") => {
       if (unit === data.height_unit) return;
       if (unit === "ftin") {
-        const cm = Number(data.height_cm);
+        const cm = num(data.height_cm);
         if (Number.isFinite(cm) && cm > 0) {
           const { feet, inches } = cmToFtIn(cm);
           let ft = feet;
@@ -190,8 +192,8 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
 
     const cmFromFtIn = (ftStr: string, inStr: string): string => {
       if (!ftStr && !inStr) return "";
-      const ft = Number(ftStr);
-      const inch = Number(inStr);
+      const ft = num(ftStr);
+      const inch = num(inStr);
       if (!Number.isFinite(ft) || !Number.isFinite(inch)) return data.height_cm;
       return String(round1(ftInToCm(ft || 0, inch || 0)));
     };
@@ -256,6 +258,15 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
                 </div>
               </div>
             )}
+            {data.height_cm.trim() !== "" && !ok ? (
+              <p role="alert" className="text-sm font-semibold text-ember-text">
+                {data.height_unit === "cm" && heightNum >= 3 && heightNum <= 8.5
+                  ? "That looks like feet. Tap “ft / in” above, or type your height in cm (for example 175)."
+                  : data.height_unit === "cm"
+                    ? "Type your height in cm, between 80 and 260 (for example 170)."
+                    : "Check your height: feet and inches, for example 5 ft 9 in."}
+              </p>
+            ) : null}
           </div>
         </div>
         <div>
@@ -288,8 +299,8 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
 
   // ---- Step 2: current & goal weight ----
   if (step === 2) {
-    const cur = Number(data.current_weight);
-    const goal = Number(data.goal_weight);
+    const cur = num(data.current_weight);
+    const goal = num(data.goal_weight);
     const ok =
       Number.isFinite(cur) && cur > 0 && Number.isFinite(goal) && goal > 0;
     return (
