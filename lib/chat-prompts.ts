@@ -93,6 +93,7 @@ export type CoachContext = {
   weight_unit?: "kg" | "lbs";
   display_name: string;
   primary_goal: string;
+  goals_line?: string; // "main Lose fat; also Build muscle" (goalsLine)
   calorie_target: number;
   protein_target: number;
   // today so far
@@ -170,7 +171,7 @@ function coachDynamic(ctx: CoachContext): string {
 
   return `CONTEXT THIS TURN:
 - the user reads weights in ${ctx.weight_unit === "lbs" ? "lbs (convert: kg × 2.20462, 1 decimal)" : "kg"}
-- goal ${ctx.primary_goal}; daily targets ${ctx.calorie_target} kcal / ${ctx.protein_target} g protein
+- goals: ${ctx.goals_line ?? `main ${ctx.primary_goal}`} (the main goal sets the targets); daily targets ${ctx.calorie_target} kcal / ${ctx.protein_target} g protein
 - health notes (shared with consent): ${medicalLine}
 - today so far: ${Math.round(ctx.kcal_today)} kcal, ${Math.round(ctx.protein_today)} g protein${
     ctx.weight_today_kg != null ? `, weight ${ctx.weight_today_kg}kg` : ""

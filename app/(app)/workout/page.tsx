@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getDayPlan, getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
 import { LogSession, type LogExercise } from "@/components/app/log-session";
-import { homeSwapFor, normalizeEquipment } from "@/lib/home-swaps";
+import { homeDefaultsFromEquipment, homeSwapFor, normalizeEquipment } from "@/lib/home-swaps";
 import { SkipDay } from "./skip-day";
 import { DayPicker } from "./day-picker";
 import { UnsavedDrafts } from "./unsaved-drafts";
@@ -84,11 +84,14 @@ export default async function WorkoutTodayPage({
       .eq("user_id", user.id)
       .eq("local_date", today)
       .maybeSingle(),
-    supabase.from("profiles").select("home_equipment").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("home_equipment, equipment").eq("id", user.id).maybeSingle(),
   ]);
   const atHome = !!homeRow;
   const equipmentSet = profileRow?.home_equipment != null;
-  const equipment = normalizeEquipment(profileRow?.home_equipment);
+  // Never set up yet → start from what they ticked at signup (not saved).
+  const equipment = equipmentSet
+    ? normalizeEquipment(profileRow?.home_equipment)
+    : homeDefaultsFromEquipment(profileRow?.equipment);
 
   let swappedCount = 0;
   const exercises: LogExercise[] = dayPlan.items.map((it) => {

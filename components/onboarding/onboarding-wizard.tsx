@@ -5,19 +5,26 @@ import { useRouter } from "next/navigation";
 import { WizardShell } from "./wizard-shell";
 import {
   AutoGrowTextarea,
+  CheckCard,
+  CheckTiles,
   Chip,
+  ChoiceGrid,
   FieldLabel,
+  InfoNote,
+  MainBadge,
   OptionCard,
   Segmented,
   Stepper,
   TextField,
+  makeMainClass,
 } from "./controls";
-import { computeBmi, bmiBand, BMI_BAND_LABEL } from "@/lib/bmi";
+import { BmiSnapshot } from "./bmi-snapshot";
 import { cmToFtIn, ftInToCm, lbsToKg } from "@/lib/units";
 import type { OnboardingPayload } from "@/lib/onboarding";
 import { submitOnboarding } from "@/app/onboarding/actions";
 import {
-  EQUIPMENT_ACCESS,
+  EQUIPMENT,
+  EVERYDAY_ACTIVITY,
   PREFERRED_TIMES,
   PRIMARY_GOALS,
   SEX_OPTIONS,
@@ -40,14 +47,15 @@ type Draft = {
   weight_unit: "kg" | "lbs";
   current_weight: string;
   goal_weight: string;
-  primary_goal: string | null;
+  primary_goal: string | null; // the MAIN goal
+  goals: string[]; // every goal picked, in the order picked
   sports: string[];
   training_days_per_week: number;
   session_minutes: number;
   preferred_days: string[];
   preferred_time: string | null;
   training_experience: string;
-  equipment_access: string;
+  equipment: string[];
   health_consent: boolean;
   medical_conditions: { condition: string; notes: string }[];
 };
@@ -69,13 +77,14 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
     current_weight: "",
     goal_weight: "",
     primary_goal: null,
+    goals: [],
     sports: [],
     training_days_per_week: 4,
     session_minutes: 60,
     preferred_days: [],
     preferred_time: null,
     training_experience: "intermediate",
-    equipment_access: "commercial_gym",
+    equipment: [],
     health_consent: false,
     medical_conditions: [],
   });
@@ -112,28 +121,30 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
   const currentNum = num(data.current_weight);
   const unitSuffix = data.weight_unit;
 
-  async function finish() {
+  async function finish(overrides: Partial<Draft> = {}) {
     setBusy(true);
     setError(null);
+    const data2: Draft = { ...data, ...overrides };
     const payload: OnboardingPayload = {
-      display_name: data.display_name.trim(),
-      sex: data.sex,
-      birthdate: data.birthdate || null,
+      display_name: data2.display_name.trim(),
+      sex: data2.sex,
+      birthdate: data2.birthdate || null,
       height_cm: heightNum,
-      weight_unit: data.weight_unit,
+      weight_unit: data2.weight_unit,
       current_weight: currentNum,
-      goal_weight: num(data.goal_weight),
-      primary_goal: data.primary_goal ?? "",
-      sports: data.sports,
-      training_days_per_week: data.training_days_per_week,
-      session_minutes: data.session_minutes,
-      preferred_days: data.preferred_days,
-      preferred_time: data.preferred_time,
-      training_experience: data.training_experience,
-      equipment_access: data.equipment_access,
-      health_consent: data.health_consent,
+      goal_weight: num(data2.goal_weight),
+      primary_goal: data2.primary_goal ?? "",
+      goals: data2.goals,
+      sports: data2.sports,
+      training_days_per_week: data2.training_days_per_week,
+      session_minutes: data2.session_minutes,
+      preferred_days: data2.preferred_days,
+      preferred_time: data2.preferred_time,
+      training_experience: data2.training_experience,
+      equipment: data2.equipment,
+      health_consent: data2.health_consent,
       // Only forward medical rows when consent is on (privacy + Spec §11).
-      medical_conditions: data.health_consent ? data.medical_conditions : [],
+      medical_conditions: data2.health_consent ? data2.medical_conditions : [],
     };
     const result = await submitOnboarding(payload);
     if (result.ok) {
@@ -319,7 +330,7 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
       <WizardShell
         step={step}
         total={TOTAL}
-        title="Where you are, where you're headed"
+        title="Your weight, now and goal"
         subtitle="We store everything in kg and just change how it's shown."
         onBack={back}
         onNext={next}
@@ -363,41 +374,93 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
     );
   }
 
-  // ---- Step 3: primary goal ----
+  // ---- Step 3: BMI snapshot (now vs goal, calm ranges) ----
   if (step === 3) {
+    const toKg = (v: number) => (data.weight_unit === "lbs" ? lbsToKg(v) : v);
+    return (
+      <WizardShell
+        step={step}
+        total={TOTAL}
+        title="Where you are, where you're headed"
+        subtitle="A quick snapshot — your coach handles the rest."
+        onBack={back}
+        onNext={next}
+      >
+        <BmiSnapshot
+          heightCm={heightNum}
+          currentKg={toKg(currentNum)}
+          goalKg={toKg(num(data.goal_weight))}
+          unit={data.weight_unit}
+        />
+      </WizardShell>
+    );
+  }
+
+  // ---- Step 4: goals (pick several, one is MAIN) ----
+  if (step === 4) {
+    // First picked becomes main; you can't untick the last one; unticking the
+    // main moves MAIN to the next picked goal.
+    const toggleGoal = (g: string) => {
+      if (data.goals.includes(g)) {
+        if (data.goals.length === 1) return;
+        const goals = data.goals.filter((x) => x !== g);
+        update({ goals, primary_goal: data.primary_goal === g ? goals[0] : data.primary_goal });
+      } else {
+        const goals = [...data.goals, g];
+        update({ goals, primary_goal: data.primary_goal ?? g });
+      }
+    };
     return (
       <WizardShell
         step={step}
         total={TOTAL}
         title="What are you here for?"
-        subtitle="This shapes your whole dashboard. You can change it anytime."
+        subtitle="Pick all that apply. Your main goal sets your calories."
         onBack={back}
         onNext={next}
         nextDisabled={!data.primary_goal}
       >
-        <div className="space-y-2.5">
-          {PRIMARY_GOALS.map((o) => (
-            <OptionCard
-              key={o.value}
-              label={o.label}
-              hint={o.hint}
-              selected={data.primary_goal === o.value}
-              onClick={() => update({ primary_goal: o.value })}
-            />
-          ))}
+        <div className="space-y-2">
+          {PRIMARY_GOALS.map((o) => {
+            const on = data.goals.includes(o.value);
+            const main = data.primary_goal === o.value;
+            return (
+              <CheckCard
+                key={o.value}
+                label={o.label}
+                hint={o.hint}
+                selected={on}
+                onToggle={() => toggleGoal(o.value)}
+                trailing={
+                  main ? (
+                    <MainBadge />
+                  ) : on ? (
+                    <button
+                      type="button"
+                      onClick={() => update({ primary_goal: o.value })}
+                      aria-label={`Make ${o.label} your main goal`}
+                      className={makeMainClass}
+                    >
+                      Make main
+                    </button>
+                  ) : null
+                }
+              />
+            );
+          })}
         </div>
       </WizardShell>
     );
   }
 
-  // ---- Step 4: sports (optional) ----
-  if (step === 4) {
+  // ---- Step 5: sports + everyday activity (optional) ----
+  if (step === 5) {
     return (
       <WizardShell
         step={step}
         total={TOTAL}
-        title="Any sports in the mix?"
-        subtitle="Pick any that apply — your program balances lifting around them."
+        title="Any sports or activity in the mix?"
+        subtitle="Your coach plans around these so you don't overdo it."
         onBack={back}
         onNext={next}
         onSkip={() => {
@@ -405,28 +468,47 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
           next();
         }}
       >
-        <div className="flex flex-wrap gap-2">
-          {SPORTS.map((o) => (
-            <Chip
-              key={o.value}
-              label={o.label}
-              selected={data.sports.includes(o.value)}
-              onClick={() => update({ sports: toggle(data.sports, o.value) })}
-            />
-          ))}
+        <div>
+          <FieldLabel>Sports</FieldLabel>
+          <div className="flex flex-wrap gap-2">
+            {SPORTS.map((o) => (
+              <Chip
+                key={o.value}
+                label={o.label}
+                selected={data.sports.includes(o.value)}
+                onClick={() => update({ sports: toggle(data.sports, o.value) })}
+              />
+            ))}
+          </div>
         </div>
+        <div>
+          <FieldLabel>Everyday activity</FieldLabel>
+          <div className="flex flex-wrap gap-2">
+            {EVERYDAY_ACTIVITY.map((o) => (
+              <Chip
+                key={o.value}
+                label={o.label}
+                selected={data.sports.includes(o.value)}
+                onClick={() => update({ sports: toggle(data.sports, o.value) })}
+              />
+            ))}
+          </div>
+        </div>
+        <InfoNote>
+          Physical work counts as training load — on heavy work days the coach keeps your gym sessions lighter.
+        </InfoNote>
       </WizardShell>
     );
   }
 
-  // ---- Step 5: availability ----
-  if (step === 5) {
+  // ---- Step 6: availability ----
+  if (step === 6) {
     return (
       <WizardShell
         step={step}
         total={TOTAL}
         title="When can you train?"
-        subtitle="Your program is built to fit the time you actually have."
+        subtitle="Days, session length and the time that usually works."
         onBack={back}
         onNext={next}
       >
@@ -455,6 +537,16 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
           </div>
         </div>
         <div>
+          <FieldLabel>Usual time (optional)</FieldLabel>
+          <ChoiceGrid
+            label="Usual time"
+            options={PREFERRED_TIMES}
+            value={data.preferred_time}
+            onChange={(v) => update({ preferred_time: v })}
+          />
+          <p className="mt-2 px-1 text-xs text-muted">Afternoon is about 1–5 PM.</p>
+        </div>
+        <div>
           <FieldLabel>Preferred days (optional)</FieldLabel>
           <div className="flex flex-wrap gap-2">
             {WEEKDAYS.map((o) => (
@@ -469,39 +561,42 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
             ))}
           </div>
         </div>
-        <div>
-          <FieldLabel>Preferred time (optional)</FieldLabel>
-          <div className="flex flex-wrap gap-2">
-            {PREFERRED_TIMES.map((o) => (
-              <Chip
-                key={o.value}
-                label={o.label}
-                selected={data.preferred_time === o.value}
-                onClick={() =>
-                  update({
-                    preferred_time:
-                      data.preferred_time === o.value ? null : o.value,
-                  })
-                }
-              />
-            ))}
-          </div>
-        </div>
       </WizardShell>
     );
   }
 
-  // ---- Step 6: experience & equipment ----
-  if (step === 6) {
+  // ---- Step 7: equipment (pick several) & experience ----
+  if (step === 7) {
+    // "Bodyweight only" can't sit with gear: picking it clears the rest, and
+    // picking gear clears it.
+    const toggleEquipment = (v: string) => {
+      if (data.equipment.includes(v)) {
+        update({ equipment: data.equipment.filter((e) => e !== v) });
+      } else if (v === "bodyweight_only") {
+        update({ equipment: ["bodyweight_only"] });
+      } else {
+        update({ equipment: [...data.equipment.filter((e) => e !== "bodyweight_only"), v] });
+      }
+    };
     return (
       <WizardShell
         step={step}
         total={TOTAL}
-        title="Your training setup"
-        subtitle="This gates how complex the plan gets and what movements it picks."
+        title="What can you train with?"
+        subtitle="Pick everything you have access to. Your program only uses these."
         onBack={back}
         onNext={next}
+        nextDisabled={data.equipment.length === 0}
       >
+        <CheckTiles
+          label="Equipment"
+          options={EQUIPMENT}
+          values={data.equipment}
+          onToggle={toggleEquipment}
+        />
+        {data.equipment.length === 0 ? (
+          <p className="px-1 text-xs text-muted">Pick at least one — “Bodyweight only” is fine.</p>
+        ) : null}
         <div>
           <FieldLabel>Experience</FieldLabel>
           <div className="space-y-2.5">
@@ -516,26 +611,12 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
             ))}
           </div>
         </div>
-        <div>
-          <FieldLabel>Equipment access</FieldLabel>
-          <div className="space-y-2.5">
-            {EQUIPMENT_ACCESS.map((o) => (
-              <OptionCard
-                key={o.value}
-                label={o.label}
-                hint={o.hint}
-                selected={data.equipment_access === o.value}
-                onClick={() => update({ equipment_access: o.value })}
-              />
-            ))}
-          </div>
-        </div>
       </WizardShell>
     );
   }
 
-  // ---- Step 7: medical (consent-gated) ----
-  if (step === 7) {
+  // ---- Step 8 (last): medical (consent-gated) → finish ----
+  {
     const addCondition = () =>
       update({
         medical_conditions: [
@@ -561,10 +642,13 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
         title="Anything I should train around?"
         subtitle="Only if you want to share. This is private, optional, and used only to keep your program safe — never to diagnose."
         onBack={back}
-        onNext={next}
+        onNext={() => void finish()}
+        nextLabel="Finish setup"
+        busy={busy}
+        error={error}
         onSkip={() => {
           update({ health_consent: false, medical_conditions: [] });
-          next();
+          void finish({ health_consent: false, medical_conditions: [] });
         }}
       >
         <label className="glass flex items-start gap-3 p-4">
@@ -624,39 +708,4 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
       </WizardShell>
     );
   }
-
-  // ---- Step 8: BMI shown once, with caveat → finish ----
-  const currentKg =
-    data.weight_unit === "lbs" ? lbsToKg(currentNum) : currentNum;
-  const bmi = computeBmi(currentKg, heightNum);
-  const band = bmiBand(bmi);
-
-  return (
-    <WizardShell
-      step={step}
-      total={TOTAL}
-      eyebrow="One number, in context"
-      title="Your BMI — a single data point"
-      onBack={back}
-      onNext={finish}
-      nextLabel="Finish setup"
-      busy={busy}
-      error={error}
-    >
-      <div className="glass p-6 text-center">
-        <p className="tnum font-display text-6xl font-bold tracking-[-0.02em] text-ink">
-          {bmi > 0 ? bmi.toFixed(1) : "—"}
-        </p>
-        <p className="mt-1 text-sm font-semibold text-muted">
-          {BMI_BAND_LABEL[band]}
-        </p>
-      </div>
-      <p className="text-sm font-medium text-muted">
-        We show this <span className="font-semibold text-ink">once</span> — it&apos;s
-        one data point, not a verdict. BMI can&apos;t tell muscle from fat, so for
-        someone who lifts it&apos;s context, never a judgment. Your plan is built
-        from your goal and your trend over time, not this number.
-      </p>
-    </WizardShell>
-  );
 }

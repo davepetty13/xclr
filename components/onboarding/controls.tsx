@@ -210,3 +210,151 @@ export function Stepper({
     </div>
   );
 }
+
+// The small tick box used by CheckCard / CheckTile (decorative — the button
+// carries aria-pressed).
+function TickBox({ on, size = "md" }: { on: boolean; size?: "md" | "sm" }) {
+  const dim = size === "md" ? "h-6 w-6 rounded-mark text-sm" : "h-[18px] w-[18px] rounded-[5px] text-xs";
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex shrink-0 items-center justify-center font-extrabold ${dim} ${
+        on ? "bg-green text-card" : "border-[1.5px] border-faint bg-card"
+      }`}
+    >
+      {on ? "✓" : ""}
+    </span>
+  );
+}
+
+// A full-width checkbox card (goals). `trailing` sits outside the toggle button
+// so it can hold its own button or link (MAIN badge, "Make main").
+export function CheckCard({
+  label,
+  hint,
+  selected,
+  onToggle,
+  trailing,
+  disabled,
+}: {
+  label: string;
+  hint?: string;
+  selected: boolean;
+  onToggle: () => void;
+  trailing?: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className={`flex min-h-[58px] items-center gap-2 rounded-[14px] border-2 pr-3 transition-colors ${
+        selected ? "border-green bg-green-soft" : "border-control-border bg-card"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={selected}
+        disabled={disabled}
+        className="flex min-h-[54px] flex-1 items-center gap-3 rounded-[12px] py-2 pl-3.5 text-left disabled:cursor-default"
+      >
+        <TickBox on={selected} />
+        <span className="min-w-0">
+          <span className="block text-[15px] font-bold text-ink">{label}</span>
+          {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
+        </span>
+      </button>
+      {trailing}
+    </div>
+  );
+}
+
+// The dark "MAIN" badge on the main goal.
+export function MainBadge() {
+  return (
+    <span className="shrink-0 rounded-mark bg-ink px-2 py-1 text-[10px] font-bold tracking-[0.04em] text-card">
+      MAIN
+    </span>
+  );
+}
+
+// Classes for the "Make main" action (a button in onboarding, a link in profile).
+export const makeMainClass =
+  "inline-flex min-h-[40px] shrink-0 items-center rounded-control px-2 text-xs font-bold text-green underline-offset-2 hover:underline";
+
+// A two-column grid of tick tiles (equipment).
+export function CheckTiles({
+  options,
+  values,
+  onToggle,
+  label,
+}: {
+  options: readonly { value: string; label: string }[];
+  values: readonly string[];
+  onToggle: (v: string) => void;
+  label?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className="grid grid-cols-2 gap-2">
+      {options.map((o) => {
+        const on = values.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => onToggle(o.value)}
+            aria-pressed={on}
+            className={`flex min-h-[52px] items-center gap-2 rounded-[12px] border px-2.5 text-left text-[13px] font-bold text-ink transition-colors ${
+              on ? "border-green bg-green-soft" : "border-control-border bg-card"
+            }`}
+          >
+            <TickBox on={on} size="sm" />
+            <span className="min-w-0">{o.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// A single-choice 3-column grid (preferred time). Tapping the picked one again
+// clears it.
+export function ChoiceGrid({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: readonly { value: string; label: string }[];
+  value: string | null;
+  onChange: (v: string | null) => void;
+  label?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="grid grid-cols-3 gap-1.5">
+      {options.map((o) => {
+        const on = value === o.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => onChange(on ? null : o.value)}
+            className={`flex min-h-[46px] items-center justify-center rounded-[12px] border px-1.5 text-center text-[13px] font-semibold leading-tight transition-colors ${
+              on ? "border-ink bg-ink text-card" : "border-control-border bg-card text-ink"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Soft green info box (plain words, never a warning).
+export function InfoNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-[14px] bg-green-soft px-3 py-2.5 text-xs leading-relaxed text-ink">{children}</p>
+  );
+}

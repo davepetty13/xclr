@@ -12,6 +12,7 @@ RULES (Doc 02 §4):
 - Home sessions are listed on their own. Home loads are lighter on purpose (what the user owns at home): never read them as a drop, a regression or a reason to lower a gym load, and never compare them with gym sets.
 - Plan changes the user made themselves (listed below) are their decision. Do NOT propose undoing one (e.g. swapping an exercise back, or restoring a removed one) unless there's a clear reason in this week's data or notes — and if you do, say that reason plainly in the rationale.
 - Watch workouts count as extra activity, like the ones the user logged by hand.
+- Goals: decisions serve the MAIN goal; other goals listed are secondary. Physical work (a physical job) counts as training load — weigh it as fatigue and don't push gym volume up on top of it.
 - Respect any standing constraint in a coach_note (e.g. "increase only if the back feels good", "protect the wrist").
 - Every proposed item needs a short rationale in a warm coach voice (e.g. "You hit 4×10 at RPE 7 twice — room to load.").
 - You may propose changes to these fields only: suggested_load_value, prescribed_sets, rep_scheme, coach_note. Reference each exercise by its [ref] number. Only include items you actually want to change — an empty items list is a valid "hold everything" week.
@@ -31,6 +32,8 @@ export type ReviewExercise = {
 };
 
 export type ReviewContext = {
+  goals_line?: string; // "main Lose fat; also Build muscle" (goalsLine)
+  everyday?: string[]; // everyday activity labels, e.g. "Physical work (construction, lifting)"
   exercises: ReviewExercise[];
   notes: string[]; // this week's session my_notes (illness/pain signals)
   skipped?: { day: string; note: string | null }[]; // days skipped this week + why
@@ -55,6 +58,9 @@ const oneLine = (t: string) => t.replace(/[\r\n\t]+/g, " ").replace(/"/g, "'").t
 
 export function buildReviewUserMessage(ctx: ReviewContext): string {
   const lines: string[] = ["This week's training review.", ""];
+  if (ctx.goals_line) lines.push(`Goals: ${ctx.goals_line}`);
+  if (ctx.everyday && ctx.everyday.length) lines.push(`Everyday activity: ${ctx.everyday.join(", ")}`);
+  if (ctx.goals_line || (ctx.everyday && ctx.everyday.length)) lines.push("");
   for (const e of ctx.exercises) {
     const prescribed = `${e.prescribed_sets ?? "?"}×${e.rep_scheme ?? "?"} @ ${
       e.suggested_load_value ?? "?"

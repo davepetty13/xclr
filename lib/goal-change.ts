@@ -18,6 +18,17 @@ export function isGoal(v: unknown): v is Goal {
   return typeof v === "string" && (GOALS as readonly string[]).includes(v);
 }
 
+// "main Lose fat; also Build muscle, General health" — for the program, review
+// and coach prompts. `goals` is profiles.goals (may be null on old rows).
+export function goalsLine(primary: unknown, goals: unknown): string {
+  const main: Goal = isGoal(primary) ? primary : "general_health";
+  const also = (Array.isArray(goals) ? goals : [])
+    .filter((g): g is Goal => isGoal(g) && g !== main)
+    .filter((g, i, a) => a.indexOf(g) === i)
+    .map((g) => GOAL_LABEL[g]);
+  return `main ${GOAL_LABEL[main]}${also.length ? `; also ${also.join(", ")}` : ""}`;
+}
+
 // Calorie offset from maintenance each goal implies (kcal/day).
 const KCAL_OFFSET: Record<Goal, number> = {
   lose_fat: -400,
@@ -85,14 +96,29 @@ export function validGoalChange(c: Partial<GoalChange> | null | undefined): c is
 }
 
 // Apply an APPROVED goal change. History is untouched; only targets from now on.
+// profiles.goals follows: the new main goal goes first and the other goals the
+// user picked stay. If the new main was already one of their goals ("Make
+// main"), the old main stays ticked too (a swap); otherwise it's replaced.
 export async function applyGoalChange(
   supabase: Supa,
   userId: string,
   c: GoalChange
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!validGoalChange(c)) return { ok: false, error: "Those numbers don't look right." };
+  const { data: before } = await supabase
+    .from("profiles")
+    .select("primary_goal, goals")
+    .eq("id", userId)
+    .maybeSingle();
+  const oldMain = before?.primary_goal as string | null | undefined;
+  const prevGoals = Array.isArray(before?.goals) ? (before?.goals as unknown[]) : [];
+  const swap = prevGoals.includes(c.goal);
+  const extras = prevGoals
+    .filter((g): g is Goal => isGoal(g) && g !== c.goal && (swap || g !== oldMain))
+    .filter((g, i, a) => a.indexOf(g) === i);
   const update: Record<string, unknown> = {
     primary_goal: c.goal,
+    goals: [c.goal, ...extras],
     daily_calorie_target: c.kcal,
     daily_protein_target: c.protein,
     updated_at: new Date().toISOString(),

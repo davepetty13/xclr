@@ -3,16 +3,21 @@
 // conditions are only ever passed in when consent is set (enforced by the
 // caller); this module simply renders whatever it's given.
 
+import { goalsLine } from "@/lib/goal-change";
+import { ALL_ACTIVITY, EQUIPMENT, EVERYDAY_VALUES } from "@/lib/onboarding-options";
+
 export type ProgramInputs = {
   display_name: string | null;
-  primary_goal: string;
-  sports: string[];
+  primary_goal: string; // the MAIN goal
+  goals: string[]; // every goal picked (main included); may be just the main one
+  sports: string[]; // sports + everyday activity (home_workout, physical_work, on_feet)
   training_days_per_week: number;
   session_minutes: number;
   preferred_days: string[];
   preferred_time: string | null;
   training_experience: string;
-  equipment_access: string;
+  equipment_access: string; // legacy single value, kept for context
+  equipment: string[]; // what the user can train with — the hard limit
   height_cm: number | null;
   current_weight_kg: number | null;
   goal_weight_kg: number | null;
@@ -30,7 +35,16 @@ STRUCTURE RULES (follow the user's availability exactly):
 - Sports and recovery/mobility come OUT OF this budget, never in addition. If the user lists a sport (e.g. running) or you want a recovery-walk day, it consumes one of the training_days_per_week slots — it does not add a day on top.
 - Shape within the budget: 3 → full-body or compressed PPL; 4 → upper/lower or PPL+1; 5–6 → a PPL cycle. A recovery day (walk + mobility) can be one of the slots when it helps recovery.
 - Exercises × sets must plausibly fit the session_minutes budget.
-- training_experience gates complexity (fewer, simpler lifts for beginners). equipment_access gates selection: commercial_gym → machines + free weights fine; home_basic → dumbbells/bands, no barbell-only prescriptions; bodyweight_only → no external-load prescriptions.
+- training_experience gates complexity (fewer, simpler lifts for beginners).
+
+GOALS: the MAIN goal drives the program's direction (and the user's calories). Any other goals listed shape the choices within it (e.g. main lose fat, also build muscle → keep real strength work in a cut; also endurance → keep some conditioning). Never let an extra goal override the main one.
+
+EQUIPMENT (hard rule): only prescribe exercises that can be done with the equipment listed under "Equipment available". A commercial gym means machines, cables, barbells, dumbbells and cardio machines are all fine. Without a commercial gym, use ONLY the listed items: no dumbbell exercises unless dumbbells are listed, no barbell exercises unless a barbell is listed, no machine or cable exercises, no pull-ups unless a pull-up bar is listed, no bench work unless a bench / sturdy chair is listed. If only a kettlebell is listed, no dumbbell or barbell exercises — use kettlebell and bodyweight moves. "Bodyweight only" → no external-load prescriptions. Outdoor space allows running, sprints, walking and carries. Bodyweight moves are always allowed.
+
+EVERYDAY ACTIVITY (listed under "Everyday activity"):
+- physical_work (a physical job: construction, lifting) counts as training load. Keep gym volume moderate, avoid stacking heavy lower-back and grip work (e.g. heavy deadlifts, rows and carries on the same day or back-to-back days), and schedule lighter sessions — mention in a coach_note that heavy work days call for the lighter end of the range.
+- on_feet (on their feet all day) already adds daily activity: no extra cardio is needed for step count or burn; keep any cardio purposeful.
+- home_workout means they sometimes train at home: include at least one home-friendly session option (exercises doable with their listed home gear or bodyweight), and say which session it is in summary_for_user.
 
 LOADS:
 - This is week 1 — CALIBRATION. For a brand-new user, start conservative. Give ranges via rep_scheme and set the coach_note to a calibration cue ("find a weight where 10 reps feels like RPE 8").
@@ -52,18 +66,30 @@ function goalDirection(current: number | null, goal: number | null): string {
   return `maintain (~${current}kg)`;
 }
 
+const activityLabel = (v: string) => ALL_ACTIVITY.find((o) => o.value === v)?.label ?? v;
+const equipmentLabel = (v: string) => EQUIPMENT.find((o) => o.value === v)?.label ?? v;
+
+// "Equipment available: Kettlebell, Resistance bands. Only prescribe …"
+export function equipmentLine(equipment: readonly string[]): string {
+  const list = equipment.length ? equipment.map(equipmentLabel).join(", ") : "Bodyweight only";
+  return `Equipment available: ${list}. Only prescribe exercises possible with these. If only a kettlebell, no dumbbell or barbell exercises.`;
+}
+
 export function buildProgramUserMessage(input: ProgramInputs): string {
+  const sports = input.sports.filter((s) => !EVERYDAY_VALUES.includes(s));
+  const everyday = input.sports.filter((s) => EVERYDAY_VALUES.includes(s));
   const lines: string[] = [
     `Build a first training program for ${input.display_name || "this user"}.`,
     ``,
-    `Primary goal: ${input.primary_goal}`,
-    `Sports: ${input.sports.length ? input.sports.join(", ") : "none declared"}`,
+    `Goals: ${goalsLine(input.primary_goal, input.goals)}`,
+    `Sports: ${sports.length ? sports.map(activityLabel).join(", ") : "none declared"}`,
+    `Everyday activity: ${everyday.length ? everyday.map((v) => `${v} — ${activityLabel(v)}`).join(", ") : "none declared"}`,
     `Training days per week: ${input.training_days_per_week}`,
     `Typical session length: ${input.session_minutes} minutes`,
     `Preferred days: ${input.preferred_days.length ? input.preferred_days.join(", ") : "flexible"}`,
-    `Preferred time: ${input.preferred_time ?? "flexible"}`,
+    `Preferred time: ${input.preferred_time === "afternoon" ? "afternoon (about 1–5 PM)" : input.preferred_time ?? "flexible"}`,
     `Experience: ${input.training_experience}`,
-    `Equipment access: ${input.equipment_access}`,
+    equipmentLine(input.equipment),
     `Height: ${input.height_cm != null ? `${input.height_cm} cm` : "unknown"}`,
     `Weight goal: ${goalDirection(input.current_weight_kg, input.goal_weight_kg)}`,
   ];

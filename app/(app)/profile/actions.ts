@@ -5,12 +5,11 @@ import { deletePhotoNow } from "@/lib/photos";
 import { deleteSelf } from "@/lib/delete-user";
 import {
   SEX_VALUES,
-  SPORT_VALUES,
   WEEKDAY_VALUES,
   PREFERRED_TIME_VALUES,
   TRAINING_EXPERIENCE_VALUES,
-  EQUIPMENT_ACCESS_VALUES,
 } from "@/lib/onboarding-options";
+import { cleanEquipment, cleanGoals, cleanSports, equipmentAccessFor } from "@/lib/onboarding";
 
 export type ProfileResult = { ok: true } | { ok: false; error: string };
 
@@ -88,7 +87,7 @@ export async function saveTraining(input: {
   preferred_time: string | null;
   sports: string[];
   training_experience: string;
-  equipment_access: string;
+  equipment: string[];
   training_notes: string;
 }): Promise<ProfileResult> {
   const s = await signedIn();
@@ -108,14 +107,12 @@ export async function saveTraining(input: {
     input?.preferred_time && PREFERRED_TIME_VALUES.includes(input.preferred_time)
       ? input.preferred_time
       : null;
-  const sports = Array.isArray(input?.sports)
-    ? Array.from(new Set(input.sports.filter((v) => SPORT_VALUES.includes(v))))
-    : [];
+  const sports = cleanSports(input?.sports);
 
   if (!TRAINING_EXPERIENCE_VALUES.includes(input?.training_experience))
     return { ok: false, error: "Pick your experience level." };
-  if (!EQUIPMENT_ACCESS_VALUES.includes(input?.equipment_access))
-    return { ok: false, error: "Pick your equipment access." };
+  const equipment = cleanEquipment(input?.equipment);
+  if (!equipment.length) return { ok: false, error: "Pick what you can train with." };
 
   const notes = String(input?.training_notes ?? "").trim();
   if (notes.length > 1000) return { ok: false, error: "Keep training notes under 1,000 characters." };
@@ -129,10 +126,34 @@ export async function saveTraining(input: {
       preferred_time: preferredTime,
       sports,
       training_experience: input.training_experience,
-      equipment_access: input.equipment_access,
+      equipment,
+      equipment_access: equipmentAccessFor(equipment),
       training_notes: notes || null,
       updated_at: new Date().toISOString(),
     })
+    .eq("id", s.userId);
+  if (error) return { ok: false, error: "Couldn't save. Try again." };
+  return { ok: true };
+}
+
+// ---- Goals (the extra ones) ----
+// The MAIN goal is never changed here — it goes through /goals/change, which
+// previews the new targets first. This only saves which other goals are ticked.
+export async function saveGoals(input: { goals: string[] }): Promise<ProfileResult> {
+  const s = await signedIn();
+  if (!s) return SIGNED_OUT;
+  const { data: p, error: readErr } = await s.supabase
+    .from("profiles")
+    .select("primary_goal")
+    .eq("id", s.userId)
+    .maybeSingle();
+  if (readErr) return { ok: false, error: "Couldn't save. Try again." };
+  const goals = cleanGoals(p?.primary_goal ?? "general_health", input?.goals);
+  if (!goals) return { ok: false, error: "Set your main goal first with Change goal." };
+
+  const { error } = await s.supabase
+    .from("profiles")
+    .update({ goals, updated_at: new Date().toISOString() })
     .eq("id", s.userId);
   if (error) return { ok: false, error: "Couldn't save. Try again." };
   return { ok: true };

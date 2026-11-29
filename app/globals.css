@@ -30,6 +30,12 @@
   --amber-text: #8a5a00; /* "estimate" / "hold" marks */
   --violet: #7c6bd6; /* protein bar / fat / sleep / health */
 
+  /* BMI range bar (signup snapshot) — light, calm, never alarming */
+  --bmi-under: #a9c7e8;
+  --bmi-healthy: #8fcba6;
+  --bmi-over: #f2c879;
+  --bmi-obese: #e8a08a;
+
   /* top band (ONE per screen: the first row of numbers). v3.6: very light
      frosted grey instead of the dark MERS-style band, so Xclr has its own look. */
   --band-text: #16211b;

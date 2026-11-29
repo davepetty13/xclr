@@ -32,7 +32,7 @@ import {
   type FoodSnapshot,
   type LibraryRow,
 } from "@/lib/chat-library";
-import { getUserTz, previewTargets, GOAL_LABEL } from "@/lib/goal-change";
+import { getUserTz, previewTargets, GOAL_LABEL, goalsLine } from "@/lib/goal-change";
 import { todayWindow, addDays, noonOnLocalDateISO, prettyDate } from "@/lib/time";
 import { upsertFoodLibrary } from "@/lib/food";
 import { resolveExerciseIds } from "@/lib/exercises";
@@ -381,7 +381,7 @@ async function buildCoachContext(
 ): Promise<CoachContext> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, primary_goal, daily_calorie_target, daily_protein_target, coach_persona, health_data_consent_at, weight_unit")
+    .select("display_name, primary_goal, goals, daily_calorie_target, daily_protein_target, coach_persona, health_data_consent_at, weight_unit")
     .eq("id", userId)
     .single();
 
@@ -439,6 +439,7 @@ async function buildCoachContext(
     persona: (profile?.coach_persona as CoachPersona) ?? {},
     display_name: profile?.display_name ?? "there",
     primary_goal: profile?.primary_goal ?? "general_health",
+    goals_line: goalsLine(profile?.primary_goal, profile?.goals),
     weight_unit: profile?.weight_unit === "lbs" ? "lbs" : "kg",
     calorie_target: Number(profile?.daily_calorie_target) || 2200,
     protein_target: Number(profile?.daily_protein_target) || 150,

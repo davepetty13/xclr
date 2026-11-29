@@ -56,6 +56,22 @@ export function normalizeEquipment(raw: unknown): HomeEquipment {
   };
 }
 
+// Starting point for "What do you have at home?" when home_equipment was never
+// set: ticks what the user picked at signup (profiles.equipment). Weights use the
+// setup sheet's own defaults (dumbbells up to 10 kg, a 12 kg kettlebell) for the
+// user to adjust. Read-only — never written back on its own.
+export function homeDefaultsFromEquipment(equipment: unknown): HomeEquipment {
+  const list = Array.isArray(equipment) ? equipment.filter((v): v is string => typeof v === "string") : [];
+  return {
+    dumbbells_max_kg: list.includes("dumbbells") ? 10 : 0,
+    bands: list.includes("resistance_bands"),
+    pullup_bar: list.includes("pullup_bar"),
+    bench: list.includes("bench"),
+    kettlebell_kg: list.includes("kettlebell") ? 12 : 0,
+    mat: false,
+  };
+}
+
 // "dumbbells up to 10 kg, mat" — or "bodyweight only".
 export function describeEquipment(eq: HomeEquipment): string {
   const parts: string[] = [];

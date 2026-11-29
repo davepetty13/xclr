@@ -4,6 +4,8 @@ import { kgToLbs } from "@/lib/units";
 import { DEFAULT_TZ, localDate, prettyDate } from "@/lib/time";
 import { ProfileBodyForm } from "@/components/app/profile-body-form";
 import { ProfileTrainingForm } from "@/components/app/profile-training-form";
+import { ProfileGoalsForm } from "@/components/app/profile-goals-form";
+import { equipmentFromProfile, goalsFromProfile } from "@/lib/onboarding";
 import { ProfileSettingsForm } from "@/components/app/profile-settings-form";
 import { ProfileHealth, type HealthItem } from "@/components/app/profile-health";
 import { getCurrentUser } from "@/lib/session";
@@ -31,7 +33,7 @@ export default async function ProfilePage() {
     supabase
       .from("profiles")
       .select(
-        "display_name, height_cm, sex, birthdate, weight_unit, timezone, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, training_notes, health_data_consent_at"
+        "display_name, height_cm, sex, birthdate, weight_unit, timezone, primary_goal, goals, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, equipment, training_notes, health_data_consent_at"
       )
       .eq("id", user.id)
       .single(),
@@ -77,6 +79,7 @@ export default async function ProfilePage() {
   const heightCm = p?.height_cm != null ? Number(p.height_cm) : null;
   const weightKg = latest?.kg != null ? Number(latest.kg) : null;
   const days = Number(p?.training_days_per_week) || 4;
+  const goals = goalsFromProfile(p?.primary_goal, p?.goals); // main goal first
 
   const weightNum = weightKg == null ? "—" : unit === "lbs" ? kgToLbs(weightKg).toFixed(1) : weightKg.toFixed(2);
   const summary: { label: string; value: string; suffix?: string }[] = [
@@ -121,6 +124,8 @@ export default async function ProfilePage() {
         }}
       />
 
+      <ProfileGoalsForm mainGoal={goals[0]} initialGoals={goals} />
+
       <ProfileTrainingForm
         initial={{
           training_days_per_week: days,
@@ -129,7 +134,7 @@ export default async function ProfilePage() {
           preferred_time: (p?.preferred_time as string | null) ?? null,
           sports: strList(p?.sports),
           training_experience: (p?.training_experience as string | null) ?? "intermediate",
-          equipment_access: (p?.equipment_access as string | null) ?? "commercial_gym",
+          equipment: equipmentFromProfile(p?.equipment, p?.equipment_access),
           training_notes: (p?.training_notes as string | null) ?? "",
         }}
       />

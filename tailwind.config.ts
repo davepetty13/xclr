@@ -29,6 +29,12 @@ const config: Config = {
         },
         amber: { DEFAULT: "var(--amber)", soft: "var(--amber-soft)", text: "var(--amber-text)" },
         violet: "var(--violet)",
+        bmi: {
+          under: "var(--bmi-under)",
+          healthy: "var(--bmi-healthy)",
+          over: "var(--bmi-over)",
+          obese: "var(--bmi-obese)",
+        },
         "control-border": "var(--control-border)",
         "switch-off": "var(--switch-off)",
         scrim: "var(--scrim)",

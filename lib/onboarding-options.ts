@@ -10,12 +10,16 @@ export const SEX_OPTIONS = [
 ] as const;
 
 export const PRIMARY_GOALS = [
-  { value: "build_muscle", label: "Build muscle", hint: "Progressive overload, protein-forward" },
-  { value: "lose_fat", label: "Lose fat", hint: "Gentle deficit, keep the muscle" },
-  { value: "maintain", label: "Maintain", hint: "Hold steady, stay consistent" },
-  { value: "endurance", label: "Endurance", hint: "Pace, distance, engine" },
-  { value: "general_health", label: "General health", hint: "Feel good, move often" },
+  { value: "lose_fat", label: "Lose fat", hint: "Steady, keep your strength" },
+  { value: "build_muscle", label: "Build muscle", hint: "Get stronger, add size" },
+  { value: "endurance", label: "Endurance", hint: "Run, ride or play for longer" },
+  { value: "general_health", label: "General health", hint: "Feel better, move more" },
+  { value: "maintain", label: "Maintain", hint: "Keep where you are" },
 ] as const;
+
+// profiles.goals holds every goal the user picked (main one included);
+// profiles.primary_goal stays the MAIN goal and alone drives calories/targets.
+export const MAX_GOALS = PRIMARY_GOALS.length;
 
 export const SPORTS = [
   { value: "lifting", label: "Lifting" },
@@ -35,6 +39,19 @@ export const SPORTS = [
   { value: "martial_arts", label: "Martial Arts" },
 ] as const;
 
+// Everyday activity — stored in the same profiles.sports array as the sports.
+// The program builder reads these as load (physical_work), daily movement
+// (on_feet) or a need for home-friendly sessions (home_workout).
+export const EVERYDAY_ACTIVITY = [
+  { value: "home_workout", label: "Home workouts" },
+  { value: "physical_work", label: "Physical work (construction, lifting)" },
+  { value: "on_feet", label: "On my feet all day" },
+] as const;
+
+export const ALL_ACTIVITY = [...SPORTS, ...EVERYDAY_ACTIVITY] as const;
+export const EVERYDAY_VALUES: readonly string[] = EVERYDAY_ACTIVITY.map((o) => o.value);
+export const MAX_SPORTS = SPORTS.length + EVERYDAY_ACTIVITY.length;
+
 export const SESSION_MINUTE_OPTIONS = [30, 45, 60, 75, 90] as const;
 
 export const WEEKDAYS = [
@@ -47,12 +64,17 @@ export const WEEKDAYS = [
   { value: "sun", label: "Sun" },
 ] as const;
 
+// Shown as a 3-column grid. Tapping the picked one again clears it (= any time).
 export const PREFERRED_TIMES = [
+  { value: "early_morning", label: "Early morning" },
   { value: "morning", label: "Morning" },
   { value: "lunch", label: "Lunch" },
+  { value: "afternoon", label: "Afternoon" }, // about 1–5 PM
   { value: "evening", label: "Evening" },
-  { value: "flexible", label: "Flexible" },
+  { value: "late_night", label: "Late night" },
 ] as const;
+// "flexible" is an older value some profiles still hold — still accepted.
+const LEGACY_PREFERRED_TIMES = ["flexible"] as const;
 
 export const TRAINING_EXPERIENCE = [
   { value: "beginner", label: "Beginner", hint: "New-ish to structured training" },
@@ -60,17 +82,38 @@ export const TRAINING_EXPERIENCE = [
   { value: "advanced", label: "Advanced", hint: "Years under the bar" },
 ] as const;
 
+// Legacy single value (profiles.equipment_access). Kept in sync from the
+// multi-select below by equipmentAccessFor() in lib/onboarding.ts.
 export const EQUIPMENT_ACCESS = [
   { value: "commercial_gym", label: "Commercial gym", hint: "Full machines + free weights" },
   { value: "home_basic", label: "Home (basic)", hint: "Dumbbells, bands, the essentials" },
   { value: "bodyweight_only", label: "Bodyweight only", hint: "No equipment" },
 ] as const;
 
+// What the user can train with (profiles.equipment, pick several).
+// "bodyweight_only" can't be combined with anything else.
+export const EQUIPMENT = [
+  { value: "commercial_gym", label: "Commercial gym" },
+  { value: "kettlebell", label: "Kettlebell" },
+  { value: "dumbbells", label: "Dumbbells" },
+  { value: "resistance_bands", label: "Resistance bands" },
+  { value: "pullup_bar", label: "Pull-up bar" },
+  { value: "bench", label: "Bench / sturdy chair" },
+  { value: "barbell", label: "Barbell & plates" },
+  { value: "bodyweight_only", label: "Bodyweight only" },
+  { value: "cardio_machine", label: "Cardio machine" },
+  { value: "outdoor_space", label: "Outdoor space" },
+] as const;
+
 // Value-only arrays for server-side validation (membership checks).
 export const SEX_VALUES: readonly string[] = SEX_OPTIONS.map((o) => o.value);
 export const PRIMARY_GOAL_VALUES: readonly string[] = PRIMARY_GOALS.map((o) => o.value);
-export const SPORT_VALUES: readonly string[] = SPORTS.map((o) => o.value);
+export const SPORT_VALUES: readonly string[] = ALL_ACTIVITY.map((o) => o.value);
 export const WEEKDAY_VALUES: readonly string[] = WEEKDAYS.map((o) => o.value);
-export const PREFERRED_TIME_VALUES: readonly string[] = PREFERRED_TIMES.map((o) => o.value);
+export const PREFERRED_TIME_VALUES: readonly string[] = [
+  ...PREFERRED_TIMES.map((o) => o.value),
+  ...LEGACY_PREFERRED_TIMES,
+];
 export const TRAINING_EXPERIENCE_VALUES: readonly string[] = TRAINING_EXPERIENCE.map((o) => o.value);
 export const EQUIPMENT_ACCESS_VALUES: readonly string[] = EQUIPMENT_ACCESS.map((o) => o.value);
+export const EQUIPMENT_VALUES: readonly string[] = EQUIPMENT.map((o) => o.value);

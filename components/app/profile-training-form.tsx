@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  EQUIPMENT_ACCESS,
+  EQUIPMENT,
+  EVERYDAY_ACTIVITY,
   PREFERRED_TIMES,
   SESSION_MINUTE_OPTIONS,
   SPORTS,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/onboarding-options";
 import { saveTraining } from "@/app/(app)/profile/actions";
 import { Chip, ChipGroup, FieldTitle, ProfileSection, SaveRow } from "@/components/app/profile-ui";
+import { CheckTiles, ChoiceGrid, InfoNote } from "@/components/onboarding/controls";
 
 export type TrainingValues = {
   training_days_per_week: number;
@@ -20,7 +22,7 @@ export type TrainingValues = {
   preferred_time: string | null;
   sports: string[];
   training_experience: string;
-  equipment_access: string;
+  equipment: string[];
   training_notes: string;
 };
 
@@ -42,6 +44,13 @@ export function ProfileTrainingForm({ initial }: { initial: TrainingValues }) {
   function set<K extends keyof TrainingValues>(k: K, val: TrainingValues[K]) {
     setV((prev) => ({ ...prev, [k]: val }));
     setSaved(false);
+  }
+
+  // "Bodyweight only" can't sit with gear (same rule as signup).
+  function toggleEquipment(e: string) {
+    if (v.equipment.includes(e)) set("equipment", v.equipment.filter((x) => x !== e));
+    else if (e === "bodyweight_only") set("equipment", ["bodyweight_only"]);
+    else set("equipment", [...v.equipment.filter((x) => x !== "bodyweight_only"), e]);
   }
 
   async function save() {
@@ -84,18 +93,16 @@ export function ProfileTrainingForm({ initial }: { initial: TrainingValues }) {
         ))}
       </ChipGroup>
 
-      <ChipGroup label="Preferred time (optional)">
-        {PREFERRED_TIMES.map((t) => (
-          <Chip
-            key={t.value}
-            role="radio"
-            on={v.preferred_time === t.value}
-            onClick={() => set("preferred_time", v.preferred_time === t.value ? null : t.value)}
-          >
-            {t.label}
-          </Chip>
-        ))}
-      </ChipGroup>
+      <fieldset>
+        <legend className="mb-1.5 block text-sm font-semibold text-ink">Usual time (optional)</legend>
+        <ChoiceGrid
+          label="Usual time"
+          options={PREFERRED_TIMES}
+          value={v.preferred_time}
+          onChange={(t) => set("preferred_time", t)}
+        />
+        <span className="mt-1 block text-xs font-medium text-muted">Afternoon is about 1–5 PM.</span>
+      </fieldset>
 
       <ChipGroup label="Sports">
         {SPORTS.map((s) => (
@@ -105,6 +112,17 @@ export function ProfileTrainingForm({ initial }: { initial: TrainingValues }) {
         ))}
       </ChipGroup>
 
+      <ChipGroup label="Everyday activity">
+        {EVERYDAY_ACTIVITY.map((s) => (
+          <Chip key={s.value} on={v.sports.includes(s.value)} onClick={() => set("sports", toggle(v.sports, s.value))}>
+            {s.label}
+          </Chip>
+        ))}
+      </ChipGroup>
+      <InfoNote>
+        Physical work counts as training load — on heavy work days the coach keeps your gym sessions lighter.
+      </InfoNote>
+
       <ChipGroup label="Experience">
         {TRAINING_EXPERIENCE.map((o) => (
           <Chip key={o.value} role="radio" on={v.training_experience === o.value} onClick={() => set("training_experience", o.value)}>
@@ -113,13 +131,13 @@ export function ProfileTrainingForm({ initial }: { initial: TrainingValues }) {
         ))}
       </ChipGroup>
 
-      <ChipGroup label="Equipment">
-        {EQUIPMENT_ACCESS.map((o) => (
-          <Chip key={o.value} role="radio" on={v.equipment_access === o.value} onClick={() => set("equipment_access", o.value)}>
-            {o.label}
-          </Chip>
-        ))}
-      </ChipGroup>
+      <fieldset>
+        <legend className="mb-1.5 block text-sm font-semibold text-ink">What you can train with</legend>
+        <CheckTiles label="What you can train with" options={EQUIPMENT} values={v.equipment} onToggle={toggleEquipment} />
+        <span className="mt-1 block text-xs font-medium text-muted">
+          {v.equipment.length ? "Your program only uses these." : "Pick at least one — “Bodyweight only” is fine."}
+        </span>
+      </fieldset>
 
       <label className="block">
         <FieldTitle>Training notes (optional)</FieldTitle>

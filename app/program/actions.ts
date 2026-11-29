@@ -6,6 +6,7 @@ import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
 import { getUserTz } from "@/lib/goal-change";
 import { todayLocal } from "@/lib/time";
+import { equipmentFromProfile, goalsFromProfile } from "@/lib/onboarding";
 import {
   PROGRAM_JSON_SCHEMA,
   validateProgram, describeProgramShape,
@@ -37,7 +38,7 @@ export async function generateProgram(): Promise<GenerateResult> {
   const { data: profile } = await supabase
     .from("profiles")
     .select(
-      "display_name, primary_goal, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, height_cm, goal_weight_kg, health_data_consent_at, training_notes"
+      "display_name, primary_goal, goals, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, equipment, height_cm, goal_weight_kg, health_data_consent_at, training_notes"
     )
     .eq("id", user.id)
     .single();
@@ -69,6 +70,7 @@ export async function generateProgram(): Promise<GenerateResult> {
   const inputs: ProgramInputs = {
     display_name: profile.display_name ?? null,
     primary_goal: profile.primary_goal ?? "general_health",
+    goals: goalsFromProfile(profile.primary_goal, profile.goals),
     sports: Array.isArray(profile.sports) ? (profile.sports as string[]) : [],
     training_days_per_week: Number(profile.training_days_per_week) || 4,
     session_minutes: Number(profile.session_minutes) || 60,
@@ -78,6 +80,7 @@ export async function generateProgram(): Promise<GenerateResult> {
     preferred_time: (profile.preferred_time as string | null) ?? null,
     training_experience: profile.training_experience ?? "intermediate",
     equipment_access: profile.equipment_access ?? "commercial_gym",
+    equipment: equipmentFromProfile(profile.equipment, profile.equipment_access),
     height_cm: Number(profile.height_cm) || null,
     current_weight_kg: latestWeight ? Number(latestWeight.kg) : null,
     goal_weight_kg:

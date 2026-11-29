@@ -5,7 +5,8 @@ import { generateJson } from "@/lib/ai-json";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
 import { getActiveProgram, getWeekStatus } from "@/lib/programs";
-import { getUserTz } from "@/lib/goal-change";
+import { getUserTz, goalsLine } from "@/lib/goal-change";
+import { EVERYDAY_ACTIVITY, EVERYDAY_VALUES } from "@/lib/onboarding-options";
 import { addDays, localDate, localDayStartISO, noonOnLocalDateISO, todayLocal } from "@/lib/time";
 import { resolveExerciseIds } from "@/lib/exercises";
 import { ACTIVITY_DAYS_BACK, cleanName, describeDayEdit, parseDayEdits } from "@/lib/day-edits";
@@ -477,7 +478,7 @@ export async function generateWeeklyReview(reviewFrom?: string): Promise<SimpleR
   // Resting heart rate is never sent.
   const { data: me } = await supabase
     .from("profiles")
-    .select("display_name, health_sync_fields")
+    .select("display_name, health_sync_fields, primary_goal, goals, sports")
     .eq("id", user.id)
     .maybeSingle();
   const shareHealth = readShareWithCoach(me?.health_sync_fields);
@@ -528,7 +529,12 @@ export async function generateWeeklyReview(reviewFrom?: string): Promise<SimpleR
     weightTrend = `${newest}kg now, ${diff >= 0 ? "+" : ""}${diff.toFixed(2)}kg over ${weightRows.length} readings`;
   }
 
+  const everyday = (Array.isArray(me?.sports) ? (me?.sports as unknown[]) : [])
+    .filter((v): v is string => typeof v === "string" && EVERYDAY_VALUES.includes(v))
+    .map((v) => EVERYDAY_ACTIVITY.find((o) => o.value === v)?.label ?? v);
   const ctx: ReviewContext = {
+    goals_line: goalsLine(me?.primary_goal, me?.goals),
+    everyday,
     exercises,
     notes,
     skipped,

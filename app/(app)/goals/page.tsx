@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { kgToLbs } from "@/lib/units";
-import { PRIMARY_GOALS, SPORTS } from "@/lib/onboarding-options";
+import { ALL_ACTIVITY, PRIMARY_GOALS } from "@/lib/onboarding-options";
+import { goalsFromProfile } from "@/lib/onboarding";
 import Link from "next/link";
 import { UnitToggle } from "@/components/app/goals-panel";
 import { AiUsageCard } from "@/components/app/ai-usage-card";
@@ -14,7 +15,7 @@ export default async function GoalsPage() {
   const { data: profile } = await supabase
     .from("profiles")
     .select(
-      "primary_goal, sports, goal_weight_kg, daily_calorie_target, daily_protein_target, daily_step_target, weight_unit"
+      "primary_goal, goals, sports, goal_weight_kg, daily_calorie_target, daily_protein_target, daily_step_target, weight_unit"
     )
     .eq("id", user.id)
     .single();
@@ -27,8 +28,11 @@ export default async function GoalsPage() {
     ? (profile?.sports as string[])
     : [];
   const sportLabels = sportValues.map(
-    (v) => SPORTS.find((s) => s.value === v)?.label ?? v
+    (v) => ALL_ACTIVITY.find((s) => s.value === v)?.label ?? v
   );
+  const alsoLabels = goalsFromProfile(profile?.primary_goal, profile?.goals)
+    .slice(1)
+    .map((g) => PRIMARY_GOALS.find((o) => o.value === g)?.label ?? g);
   const goalWeight =
     profile?.goal_weight_kg != null ? Number(profile.goal_weight_kg) : null;
   const goalWeightDisplay =
@@ -64,7 +68,9 @@ export default async function GoalsPage() {
         <div className="min-w-0">
           <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">Goals</h1>
           <p className="mt-0.5 text-xs text-muted">
-            {[goalLabel, sportLabels.join(", ")].filter(Boolean).join(" · ")}
+            {[goalLabel, alsoLabels.length ? `also ${alsoLabels.join(", ")}` : "", sportLabels.join(", ")]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <div className="flex shrink-0 gap-2">

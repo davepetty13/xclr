@@ -6,17 +6,18 @@ import { getUserTz } from "@/lib/goal-change";
 import { todayLocal } from "@/lib/time";
 import {
   DEFAULT_COACH_PERSONA,
+  cleanEquipment,
+  cleanGoals,
+  cleanSports,
+  equipmentAccessFor,
   type OnboardingPayload,
   type OnboardingResult,
 } from "@/lib/onboarding";
 import {
   SEX_VALUES,
-  PRIMARY_GOAL_VALUES,
-  SPORT_VALUES,
   WEEKDAY_VALUES,
   PREFERRED_TIME_VALUES,
   TRAINING_EXPERIENCE_VALUES,
-  EQUIPMENT_ACCESS_VALUES,
 } from "@/lib/onboarding-options";
 
 // The user's local calendar date (profile timezone, default Asia/Manila).
@@ -58,10 +59,10 @@ export async function submitOnboarding(
   if (currentKg < 25 || currentKg > 400 || goalKg < 25 || goalKg > 400)
     return { ok: false, error: "That weight looks off — please check it." };
 
-  if (!PRIMARY_GOAL_VALUES.includes(payload.primary_goal))
-    return { ok: false, error: "Pick a primary goal." };
+  const goals = cleanGoals(payload.primary_goal, payload.goals);
+  if (!goals) return { ok: false, error: "Pick at least one goal." };
 
-  const sports = (payload.sports ?? []).filter((s) => SPORT_VALUES.includes(s));
+  const sports = cleanSports(payload.sports);
 
   const days = Math.round(Number(payload.training_days_per_week));
   if (!Number.isFinite(days) || days < 1 || days > 7)
@@ -70,9 +71,9 @@ export async function submitOnboarding(
   if (!Number.isFinite(minutes) || minutes < 10 || minutes > 240)
     return { ok: false, error: "Session length looks off." };
 
-  const preferredDays = (payload.preferred_days ?? []).filter((d) =>
-    WEEKDAY_VALUES.includes(d)
-  );
+  const preferredDays = Array.isArray(payload.preferred_days)
+    ? Array.from(new Set(payload.preferred_days.filter((d) => WEEKDAY_VALUES.includes(d))))
+    : [];
   const preferredTime =
     payload.preferred_time && PREFERRED_TIME_VALUES.includes(payload.preferred_time)
       ? payload.preferred_time
@@ -80,8 +81,8 @@ export async function submitOnboarding(
 
   if (!TRAINING_EXPERIENCE_VALUES.includes(payload.training_experience))
     return { ok: false, error: "Pick your experience level." };
-  if (!EQUIPMENT_ACCESS_VALUES.includes(payload.equipment_access))
-    return { ok: false, error: "Pick your equipment access." };
+  const equipment = cleanEquipment(payload.equipment);
+  if (!equipment.length) return { ok: false, error: "Pick what you can train with." };
 
   const sex = payload.sex && SEX_VALUES.includes(payload.sex) ? payload.sex : null;
   const birthdate =
@@ -106,14 +107,16 @@ export async function submitOnboarding(
       height_cm: height,
       weight_unit: unit,
       goal_weight_kg: goalKg,
-      primary_goal: payload.primary_goal,
+      primary_goal: goals[0],
+      goals,
       sports,
       training_days_per_week: days,
       session_minutes: minutes,
       preferred_days: preferredDays,
       preferred_time: preferredTime,
       training_experience: payload.training_experience,
-      equipment_access: payload.equipment_access,
+      equipment,
+      equipment_access: equipmentAccessFor(equipment),
       coach_persona: DEFAULT_COACH_PERSONA,
       // Consent timestamp is set ONLY when the user opted in (Spec §11).
       health_data_consent_at: consent ? nowISO : null,
