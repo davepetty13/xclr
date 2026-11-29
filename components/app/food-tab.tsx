@@ -61,13 +61,14 @@ export function FoodTab({
   const q = query.trim().toLowerCase();
   const shown = q ? library.filter((l) => l.name.toLowerCase().includes(q)) : library;
 
-  async function run(fn: () => Promise<{ ok: boolean; error?: string }>) {
+  async function run(fn: () => Promise<{ ok: boolean; error?: string; note?: string }>) {
     setBusy(true);
     setError(null);
     try {
       const r = await fn();
       if (r.ok) {
         setEditing(null);
+        if (r.note) setAdded(r.note);
         router.refresh();
       } else {
         setError(r.error ?? "Something went wrong.");

@@ -77,3 +77,23 @@ export function prettyDate(dateISO: string): string {
   const d = new Date(`${dateISO}T12:00:00Z`);
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
+
+// A sensible meal when the user didn't say one, from the local clock:
+// 5:00–10:29 breakfast, 10:30–15:29 lunch, 15:30–17:29 snack,
+// 17:30–21:59 dinner, otherwise snack.
+export function mealForLocalTime(at: Date = new Date(), tz?: string | null): "breakfast" | "lunch" | "snack" | "dinner" {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz || DEFAULT_TZ,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const h = Number(parts.find((p) => p.type === "hour")?.value ?? 12);
+  const m = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  const t = h * 60 + m;
+  if (t >= 300 && t < 630) return "breakfast";
+  if (t >= 630 && t < 930) return "lunch";
+  if (t >= 930 && t < 1050) return "snack";
+  if (t >= 1050 && t < 1320) return "dinner";
+  return "snack";
+}

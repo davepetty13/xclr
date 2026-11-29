@@ -33,7 +33,7 @@ import {
   type LibraryRow,
 } from "@/lib/chat-library";
 import { getUserTz, previewTargets, GOAL_LABEL, goalsLine } from "@/lib/goal-change";
-import { todayWindow, addDays, noonOnLocalDateISO, prettyDate } from "@/lib/time";
+import { todayWindow, addDays, noonOnLocalDateISO, prettyDate, mealForLocalTime } from "@/lib/time";
 import { upsertFoodLibrary } from "@/lib/food";
 import { resolveExerciseIds } from "@/lib/exercises";
 import { getActiveProgram } from "@/lib/programs";
@@ -169,12 +169,17 @@ async function insertFoods(
   userId: string,
   items: CardFood[],
   meal: string | null,
-  loggedAt: string
+  loggedAt: string,
+  tz?: string | null
 ): Promise<CardFood[] | null> {
+  // No meal said and it's being logged now → pick one from the clock, so it
+  // lands under Breakfast / Lunch / Snack / Dinner on Today instead of "Other".
+  const isNow = Math.abs(Date.now() - Date.parse(loggedAt)) < 2 * 60 * 60 * 1000;
+  const mealToUse = meal ?? (isNow ? mealForLocalTime(new Date(loggedAt), tz) : null);
   const rows = items.map((f) => ({
     user_id: userId,
     logged_at: loggedAt,
-    meal,
+    meal: mealToUse,
     name: f.name,
     serving: f.serving,
     kcal: f.kcal,
@@ -523,7 +528,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
     const match = matchLibraryMessage(clean, lib);
     if (match) {
       const items = match.rows.map(fromLibrary);
-      const written = await insertFoods(supabase, userId, items, match.meal, new Date().toISOString());
+      const written = await insertFoods(supabase, userId, items, match.meal, new Date().toISOString(), tz);
       if (!written) return { ok: false, error: "Couldn't save that. Try again." };
       await bumpLibrary(supabase, userId, written, lib);
       const totals = await todayTotals(supabase, userId, win);
@@ -672,7 +677,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
         let ok = true;
         for (const m of Array.from(new Set(parsed.foods.map((f) => f.meal)))) {
           const group = items.filter((_, i) => parsed!.foods[i].meal === m);
-          const res = await insertFoods(supabase, userId, group, cleanMeal(m), new Date().toISOString());
+          const res = await insertFoods(supabase, userId, group, cleanMeal(m), new Date().toISOString(), tz);
           if (!res) ok = false;
           else written.push(...res);
         }
@@ -986,11 +991,11 @@ export async function logFromLibrary(libraryId: string, meal: string | null): Pr
   if (!row) return { ok: false, error: "That dish isn't in your library any more." };
 
   const m = cleanMeal(meal);
-  const written = await insertFoods(supabase, userId, [fromLibrary(row)], m, new Date().toISOString());
+  const tz = await getUserTz(supabase, userId);
+  const written = await insertFoods(supabase, userId, [fromLibrary(row)], m, new Date().toISOString(), tz);
   if (!written) return { ok: false, error: "Couldn't save that. Try again." };
   await bumpLibrary(supabase, userId, written, lib);
 
-  const tz = await getUserTz(supabase, userId);
   const win = todayWindow(tz);
   const totals = await todayTotals(supabase, userId, win);
   const card: ChatCard = {
