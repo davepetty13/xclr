@@ -130,9 +130,8 @@ export default async function GoalsPage() {
         </div>
       </section>
 
-      {/* AI cost is the owner's business only; members see their coach
-          limit in Coach when they get close to it. */}
-      {user.id === OWNER_USER_ID ? <AiUsageCard supabase={supabase} userId={user.id} /> : null}
+      {/* Everyone sees their own usage; only the owner sees it in dollars. */}
+      <AiUsageCard supabase={supabase} userId={user.id} showCost={user.id === OWNER_USER_ID} />
 
       <form action="/auth/signout" method="post" className="mt-1">
         <button type="submit" className="btn-secondary w-full text-sm">

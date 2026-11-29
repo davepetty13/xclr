@@ -20,6 +20,12 @@ function nextMonthStart(monthStart: string): string {
   return `${d.slice(0, 8)}01`;
 }
 
+function tokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M tokens`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}k tokens`;
+  return `${Math.round(n)} tokens`;
+}
+
 function money(n: number): string {
   if (n > 0 && n < 0.01) return "<$0.01";
   return `$${n.toFixed(2)}`;
@@ -27,7 +33,16 @@ function money(n: number): string {
 
 // Server-rendered: what AI cost this month (user's local calendar month) and
 // how often food logs were matched from the free personal library.
-export async function AiUsageCard({ supabase, userId }: { supabase: Supa; userId: string }) {
+// The owner sees dollars; everyone else sees tokens (their own usage only).
+export async function AiUsageCard({
+  supabase,
+  userId,
+  showCost = false,
+}: {
+  supabase: Supa;
+  userId: string;
+  showCost?: boolean;
+}) {
   const tz = await getUserTz(supabase, userId);
   const monthStart = `${todayLocal(tz).slice(0, 8)}01`;
   const start = localDayStartISO(monthStart, tz);
@@ -40,7 +55,7 @@ export async function AiUsageCard({ supabase, userId }: { supabase: Supa; userId
   const [{ data: usage }, { count: foodTotal }, { count: foodLibrary }] = await Promise.all([
     supabase
       .from("ai_usage")
-      .select("label, cost_usd")
+      .select("label, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens")
       .eq("user_id", userId)
       .gte("created_at", start)
       .lt("created_at", end),
@@ -63,14 +78,20 @@ export async function AiUsageCard({ supabase, userId }: { supabase: Supa; userId
   const byLabel = new Map<string, number>();
   let total = 0;
   for (const r of rows) {
-    const cost = Number(r.cost_usd) || 0;
+    const cost = showCost
+      ? Number(r.cost_usd) || 0
+      : (Number(r.input_tokens) || 0) +
+        (Number(r.output_tokens) || 0) +
+        (Number(r.cache_read_tokens) || 0) +
+        (Number(r.cache_write_tokens) || 0);
     const known = KINDS.some((k) => k.label === r.label);
     const key = known ? (r.label as string) : OTHER.label;
     byLabel.set(key, (byLabel.get(key) ?? 0) + cost);
     total += cost;
   }
+  const fmt = showCost ? money : tokens;
   const parts = [...KINDS, OTHER]
-    .map((k) => ({ ...k, cost: byLabel.get(k.label) ?? 0 }))
+    .map((k) => ({ ...k, name: showCost ? k.name : k.name.replace(/ · .*$/, ""), cost: byLabel.get(k.label) ?? 0 }))
     .filter((k) => k.cost > 0);
 
   const libShare =
@@ -84,21 +105,21 @@ export async function AiUsageCard({ supabase, userId }: { supabase: Supa; userId
 
       {rows.length === 0 ? (
         <p className="text-sm font-medium text-muted">
-          No AI calls yet this month. Costs show up here once you chat, log food, or build a program.
+          No AI calls yet this month. Usage shows up here once you chat, log food, or build a program.
         </p>
       ) : (
         <>
           <p className="flex items-baseline gap-2">
             <span className="tnum font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-ink">
-              {money(total)}
+              {showCost ? money(total) : tokens(total).replace(" tokens", "")}
             </span>
-            <span className="text-xs text-muted">est. this month</span>
+            <span className="text-xs text-muted">{showCost ? "est. this month" : "tokens this month"}</span>
           </p>
           {total > 0 ? (
             <div
               className="flex h-2 w-full overflow-hidden rounded-full bg-line"
               role="img"
-              aria-label={parts.map((p) => `${p.name} ${money(p.cost)}`).join(", ")}
+              aria-label={parts.map((p) => `${p.name} ${fmt(p.cost)}`).join(", ")}
             >
               {parts.map((p) => (
                 <span key={p.label} className={`h-full ${p.bar}`} style={{ width: `${(p.cost / total) * 100}%` }} />
@@ -112,7 +133,7 @@ export async function AiUsageCard({ supabase, userId }: { supabase: Supa; userId
                   <span aria-hidden className={`h-2 w-2 rounded-sm ${p.bar}`} />
                   {p.name}
                 </span>
-                <span className="tnum font-semibold text-muted">{money(p.cost)}</span>
+                <span className="tnum font-semibold text-muted">{fmt(p.cost)}</span>
               </li>
             ))}
           </ul>
