@@ -6,6 +6,7 @@ import Link from "next/link";
 import { UnitToggle } from "@/components/app/goals-panel";
 import { AiUsageCard } from "@/components/app/ai-usage-card";
 import { getCurrentUser } from "@/lib/session";
+import { OWNER_USER_ID } from "@/lib/owner";
 
 export default async function GoalsPage() {
   const supabase = createClient();
@@ -129,7 +130,9 @@ export default async function GoalsPage() {
         </div>
       </section>
 
-      <AiUsageCard supabase={supabase} userId={user.id} />
+      {/* AI cost is the owner's business only; members see their coach
+          limit in Coach when they get close to it. */}
+      {user.id === OWNER_USER_ID ? <AiUsageCard supabase={supabase} userId={user.id} /> : null}
 
       <form action="/auth/signout" method="post" className="mt-1">
         <button type="submit" className="btn-secondary w-full text-sm">
