@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { inviteMember, removeMember, setMemberLimit, setMemberPaused, type PeopleResult } from "@/app/(app)/profile/people/actions";
@@ -96,7 +97,15 @@ export function PeopleAdmin({
         <p className="text-[11px] text-muted">
           {full
             ? "Xclr is full. Remove someone to invite another person."
-            : `They sign in with this Google account. Send them ${APP_LINK} — nothing is emailed automatically.`}
+            : (
+              <>
+                They sign in with this Google account. Send them{" "}
+                <Link href="/guide" className="font-bold text-ink underline">
+                  {APP_LINK}/guide
+                </Link>{" "}
+                — it walks them through setup. Nothing is emailed automatically.
+              </>
+            )}
         </p>
         <p aria-live="polite" className="text-xs font-semibold empty:hidden">
           {msg ? <span className={msg.ok ? "text-green" : "text-ember-text"}>{msg.text}</span> : null}

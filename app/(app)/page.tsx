@@ -11,6 +11,7 @@ import { getCurrentUser } from "@/lib/session";
 import { NotifyBell } from "@/components/app/notify-bell";
 import { loadInbox } from "@/lib/inbox";
 import { fmtSleep, toHealthDay } from "@/lib/health";
+import { AutoTour } from "@/components/app/tour-launchers";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -47,6 +48,7 @@ export default async function TodayPage() {
     { data: healthRow },
     { data: watchRows },
     inbox,
+    { data: tourRow, error: tourError },
   ] =
     await Promise.all([
       supabase
@@ -88,6 +90,9 @@ export default async function TodayPage() {
         .order("started_at", { ascending: false })
         .limit(1),
       loadInbox(supabase, user.id, tz, today),
+      // Welcome tour (migration 012): own query, so a database without the
+      // column yet just skips the tour instead of breaking Today.
+      supabase.from("profiles").select("tour_seen_at").eq("id", user.id).maybeSingle(),
       // Every user gets bell reminders: make sure a settings row exists (push
       // stays off until they allow it). Never overwrites saved settings.
       supabase
@@ -95,6 +100,8 @@ export default async function TodayPage() {
         .upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true })
         .then(() => null),
     ]);
+
+  const showTour = !tourError && !!tourRow && tourRow.tour_seen_at == null;
 
   const unit = profile?.weight_unit === "lbs" ? "lbs" : "kg";
   const showW = (kg: number) => (unit === "lbs" ? kgToLbs(kg) : kg).toFixed(2);
@@ -210,6 +217,7 @@ export default async function TodayPage() {
 
   return (
     <main className="flex flex-col gap-3 px-4 pb-6 pt-5">
+      {showTour ? <AutoTour /> : null}
       <header className="flex items-start justify-between gap-3 px-1">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-muted">{dateLine}</p>

@@ -12,6 +12,7 @@ import { getCurrentUser } from "@/lib/session";
 import { getCurrentAccess } from "@/lib/access";
 import { OWNER_USER_ID } from "@/lib/owner";
 import { DeleteMyData } from "@/components/app/delete-my-data";
+import { TakeTourRow } from "@/components/app/tour-launchers";
 
 const SOURCE_LABEL: Record<string, string> = {
   chat: "Added from chat",
@@ -167,6 +168,13 @@ export default async function ProfilePage() {
             </Link>
           ))}
         </div>
+      </section>
+
+      <section aria-labelledby="help-h" className="flex flex-col gap-2">
+        <h2 id="help-h" className="px-1 pt-1 text-xs font-bold text-muted">
+          Help
+        </h2>
+        <TakeTourRow />
       </section>
 
       {owner ? (

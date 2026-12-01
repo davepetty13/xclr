@@ -69,6 +69,14 @@
   --figure-kit-dark: #9fa59d;
   --figure-shadow: rgba(22, 33, 27, 0.16);
   --figure-stage: #eef0ed;
+
+  /* welcome tour + /guide (v3.15) */
+  --tour-dot: #cfcbc2; /* inactive step dot */
+  --night: #0b0b0c; /* /guide dark header */
+  --night-text: #f4f1ea;
+  --night-muted: #c9ccc6;
+  --night-soft: #dde2de;
+  --ember-glow: rgba(224, 96, 58, 0.32);
 }
 
 body {
@@ -80,6 +88,26 @@ body {
     radial-gradient(45% 40% at 85% 12%, rgba(224, 96, 58, 0.12), transparent 70%),
     var(--backdrop-base);
   background-attachment: fixed;
+}
+
+/* Welcome tour: each card fades in a touch. Off with Reduce Motion. */
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tour-in {
+  animation: tour-in 220ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-in {
+    animation: none;
+  }
 }
 
 /* Tabular numerals for all metrics (Spec §13) */

@@ -39,6 +39,7 @@ export async function middleware(request: NextRequest) {
   const isPublic =
     path === "/login" ||
     path === "/not-invited" ||
+    path === "/guide" ||
     path.startsWith("/auth/") ||
     path === "/api/cron/photo-cleanup" ||
     path === "/api/cron/notify" ||

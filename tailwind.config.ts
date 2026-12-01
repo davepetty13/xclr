@@ -38,6 +38,13 @@ const config: Config = {
         "control-border": "var(--control-border)",
         "switch-off": "var(--switch-off)",
         scrim: "var(--scrim)",
+        "tour-dot": "var(--tour-dot)",
+        night: {
+          DEFAULT: "var(--night)",
+          text: "var(--night-text)",
+          muted: "var(--night-muted)",
+          soft: "var(--night-soft)",
+        },
         band: {
           text: "var(--band-text)",
           secondary: "var(--band-secondary)",

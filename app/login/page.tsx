@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -38,6 +39,12 @@ export default function LoginPage() {
         >
           {busy ? "Redirecting…" : "Continue with Google"}
         </button>
+        <p className="mt-4 text-center text-[13px] text-muted">
+          New here?{" "}
+          <Link href="/guide" className="inline-flex min-h-[40px] items-center font-semibold text-ink underline">
+            How to get started
+          </Link>
+        </p>
       </div>
     </main>
   );
