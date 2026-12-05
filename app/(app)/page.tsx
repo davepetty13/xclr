@@ -39,6 +39,8 @@ export default async function TodayPage() {
   if (!user) return null;
   const tz = await getUserTz(supabase, user.id);
   const today = todayLocal(tz);
+  // Watch steps / sleep / workouts stay on the calendar date (as Apple counts them).
+  const calToday = todayLocal(tz.tz);
 
   const [
     { data: profile },
@@ -81,13 +83,13 @@ export default async function TodayPage() {
         .from("health_daily")
         .select("local_date, steps, active_kcal, resting_hr, sleep_minutes, weight_kg, updated_at, source")
         .eq("user_id", user.id)
-        .eq("local_date", today)
+        .eq("local_date", calToday)
         .maybeSingle(),
       supabase
         .from("health_workouts")
         .select("kind, minutes, kcal, avg_hr")
         .eq("user_id", user.id)
-        .gte("started_at", localDayStartISO(today, tz))
+        .gte("started_at", localDayStartISO(calToday, tz.tz))
         .order("started_at", { ascending: false })
         .limit(1),
       loadInbox(supabase, user.id, tz, today),
@@ -163,7 +165,7 @@ export default async function TodayPage() {
       .select("sleep_minutes")
       .eq("user_id", user.id)
       .gte("local_date", sleepFrom)
-      .lte("local_date", today);
+      .lte("local_date", calToday);
     sleepVals = (hs ?? []).map((r) => Number(r.sleep_minutes)).filter((n) => Number.isFinite(n) && n > 0);
   }
   const avgSleepMin = sleepVals.length

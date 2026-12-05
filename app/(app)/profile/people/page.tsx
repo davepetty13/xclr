@@ -24,7 +24,8 @@ export default async function PeoplePage() {
   if (!user || access?.role !== "owner") notFound();
 
   const admin = createAdminClient();
-  const tz = await getUserTz(createClient(), user.id);
+  // Calendar month (same as the AI limit), not the "My day ends" setting.
+  const tz = (await getUserTz(createClient(), user.id)).tz;
   const monthStart = localDayStartISO(`${localDate(tz).slice(0, 7)}-01`, tz);
 
   const { data: members, error } = await admin

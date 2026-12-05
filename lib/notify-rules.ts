@@ -453,17 +453,28 @@ export async function evaluateUser(admin: Supa, userId: string, prefsRow: Record
     parts = localParts(DEFAULT_TZ, at);
   }
   const prefs = readPrefs(prefsRow);
-  const c: Ctx = { admin, userId, tz, clock, today: todayLocal(clock), calToday: todayLocal(tz), now: parts.minutes, weekday: parts.weekday, prefs };
+  const today = todayLocal(clock);
+  // The weekday of the user's day (at 1 AM that can still be yesterday).
+  const weekday = new Date(`${today}T12:00:00Z`)
+    .toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })
+    .slice(0, 3)
+    .toLowerCase();
+  const c: Ctx = { admin, userId, tz, clock, today, calToday: todayLocal(tz), now: parts.minutes, weekday, prefs };
+  // Ended the day early with "End my day" (e.g. 9 PM): tomorrow hasn't really
+  // started, so no meal / workout / calorie reminders for it tonight.
+  const endedEarly = today > c.calToday;
   // Quiet hours only stop the phone buzzing: the bell still gets every reminder.
   const quiet = inQuietHours(prefs, c.now);
 
   const l = loaders(c);
   const out: Candidate[] = [];
-  await mealReminders(c, l, out);
-  await trainingReminders(c, l, out);
-  await calorieReminders(c, l, out);
-  await reviewReminder(c, out);
-  await nudges(c, l, out);
+  if (!endedEarly) {
+    await mealReminders(c, l, out);
+    await trainingReminders(c, l, out);
+    await calorieReminders(c, l, out);
+    await reviewReminder(c, out);
+    await nudges(c, l, out);
+  }
   await watchReminders(c, l, out);
   if (!out.length) return { created: 0, pushed: 0 };
 
