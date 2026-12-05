@@ -186,7 +186,7 @@ export function dayEndInfo(clock: DayClock, now: Date = new Date()) {
       clock.mode === "midnight" || clock.hour < 1
         ? "resets 12 AM"
         : clock.mode === "time"
-          ? `day ends ${hourLabel(clock.hour)}`
-          : `ends when you tap · latest ${hourLabel(clock.hour)}`,
+          ? `resets ${hourLabel(clock.hour)}`
+          : "resets when you tap",
   };
 }

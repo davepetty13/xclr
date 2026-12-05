@@ -125,8 +125,7 @@ export function ProfileSettingsForm({
           ? "Food you log after 12 AM counts toward the new day."
           : dayMode === "time"
             ? `Up late? Food you log before ${hourLabel(dayHour)} still counts toward the day before.`
-            : `Tap End my day on Today when you're done (from 6 PM). If you forget, it ends at ${hourLabel(dayHour)}. Away for a few days? Xclr just picks up on the real day.`}{" "}
-        Watch steps and sleep stay on the calendar date.
+            : `Tap End my day on Today (from 6 PM). Forget, and it ends at ${hourLabel(dayHour)}.`}
       </p>
 
       <SaveRow busy={busy} error={error} saved={saved} onSave={() => void save()} />

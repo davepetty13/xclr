@@ -38,23 +38,16 @@ export function DayEndBar({
     start(async () => {
       const r = await fn();
       setAsking(false);
-      setMsg(r.ok ? { ok: true, text: r.message } : { ok: false, text: r.error });
+      // On success the refreshed page shows the new state (e.g. "… · Undo").
+      setMsg(r.ok ? null : { ok: false, text: r.error });
       if (r.ok) router.refresh();
     });
 
-  if (msg?.ok) {
-    return (
-      <p role="status" className="glass px-4 py-2.5 text-[13px] text-ink">
-        {msg.text}
-      </p>
-    );
-  }
-
   if (canUndo && endedAtLabel) {
     return (
-      <div className="glass flex items-center justify-between gap-3 px-4 py-2">
+      <div className="glass flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2">
         <p className="min-w-0 text-[13px] text-muted">
-          {prevLabel} ended at {endedAtLabel}
+          {prevLabel} ended at {endedAtLabel}. New food goes on today.
         </p>
         <button
           type="button"
@@ -64,6 +57,11 @@ export function DayEndBar({
         >
           {pending ? "Undoing…" : "Undo"}
         </button>
+        {msg && !msg.ok ? (
+          <p role="alert" className="w-full text-xs text-ember-text">
+            {msg.text}
+          </p>
+        ) : null}
       </div>
     );
   }

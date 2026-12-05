@@ -208,7 +208,7 @@ export default async function TodayPage() {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
-  })} · ${dayInfo.label} ${cityFromTz(tz.tz)}`;
+  })} · ${dayInfo.label}${tz.mode === "tap" ? "" : ` ${cityFromTz(tz.tz)}`}`;
   const endedAtLabel = dayInfo.endedPrevAt
     ? new Date(dayInfo.endedPrevAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz.tz })
     : null;
