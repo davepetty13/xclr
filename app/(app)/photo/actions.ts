@@ -8,6 +8,7 @@ import { deadlineAfter } from "@/lib/ai-call";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { upsertFoodLibrary } from "@/lib/food";
 import { DEFAULT_TZ, todayLocal } from "@/lib/time";
+import { clockFromProfile } from "@/lib/goal-change";
 import {
   PHOTO_BUCKET,
   deleteExpiredPhotosFor,
@@ -52,11 +53,13 @@ type Supa = ReturnType<typeof createClient>;
 async function getProfile(supabase: Supa, userId: string) {
   const { data } = await supabase
     .from("profiles")
-    .select("timezone, health_data_consent_at, weight_unit")
+    .select("timezone, day_end_mode, day_end_hour, health_data_consent_at, weight_unit")
     .eq("id", userId)
     .maybeSingle();
+  const clock = await clockFromProfile(data, supabase, userId);
   return {
-    tz: (data?.timezone as string | null) ?? DEFAULT_TZ,
+    tz: clock.tz || DEFAULT_TZ,
+    clock, // the user's day ("My day ends") for dates
     lbs: data?.weight_unit === "lbs",
     consent: Boolean(data?.health_data_consent_at),
   };
@@ -302,7 +305,7 @@ export async function logPhotoWeight(photoId: string, weightKg: number): Promise
   const photo = await loadPhoto(supabase, user.id, photoId, "scale");
   if (!photo) return { ok: false, error: "That photo has already been deleted. Take it again to log it." };
 
-  const { tz, lbs } = await getProfile(supabase, user.id);
+  const { clock, lbs } = await getProfile(supabase, user.id);
   const kg = cleanNum(weightKg, 20, 400, 2);
   if (kg == null)
     return { ok: false, error: lbs ? "Enter a weight between 45 and 880 lbs." : "Enter a weight between 20 and 400 kg." };
@@ -310,7 +313,7 @@ export async function logPhotoWeight(photoId: string, weightKg: number): Promise
   const { error } = await supabase
     .from("weights")
     .upsert(
-      { user_id: user.id, measured_on: todayLocal(tz), kg },
+      { user_id: user.id, measured_on: todayLocal(clock), kg },
       { onConflict: "user_id,measured_on" }
     );
   if (error) {
@@ -334,7 +337,7 @@ export async function savePhotoHealthNote(
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "Please sign in again." };
 
-  const { consent, tz } = await getProfile(supabase, user.id);
+  const { consent, clock } = await getProfile(supabase, user.id);
   if (!consent)
     return { ok: false, error: "Health notes need health consent turned on in your profile." };
 
@@ -360,7 +363,7 @@ export async function savePhotoHealthNote(
   const { error } = await supabase.from("medical_conditions").insert({
     user_id: user.id,
     condition,
-    notes: `From a photo, ${todayLocal(tz)}:\n${notes}`,
+    notes: `From a photo, ${todayLocal(clock)}:\n${notes}`,
     source: "photo",
   });
   if (error) {

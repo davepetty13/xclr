@@ -33,7 +33,7 @@ import {
   type LibraryRow,
 } from "@/lib/chat-library";
 import { getUserTz, previewTargets, GOAL_LABEL, goalsLine } from "@/lib/goal-change";
-import { todayWindow, addDays, noonOnLocalDateISO, prettyDate, mealForLocalTime } from "@/lib/time";
+import { todayWindow, addDays, noonOnLocalDateISO, prettyDate, mealForLocalTime, type TzLike } from "@/lib/time";
 import { upsertFoodLibrary } from "@/lib/food";
 import { resolveExerciseIds } from "@/lib/exercises";
 import { getActiveProgram } from "@/lib/programs";
@@ -170,7 +170,7 @@ async function insertFoods(
   items: CardFood[],
   meal: string | null,
   loggedAt: string,
-  tz?: string | null
+  tz?: TzLike
 ): Promise<CardFood[] | null> {
   // No meal said and it's being logged now → pick one from the clock, so it
   // lands under Breakfast / Lunch / Snack / Dinner on Today instead of "Other".

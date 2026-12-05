@@ -1,11 +1,11 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { getWeekStatus, type WeekStatus } from "@/lib/programs";
-import { addDays, DEFAULT_TZ, localDate, localDayStartISO, todayLocal } from "@/lib/time";
+import { addDays, localDate, localDayStartISO, todayLocal, type DayClock } from "@/lib/time";
 import { countPRs, epley1RM, type PrSet } from "@/lib/training";
 import { formatLoad, LOAD_TYPES, type LoadType } from "@/lib/program-schema";
 import { kgToLbs } from "@/lib/units";
-import { GOAL_LABEL, isGoal } from "@/lib/goal-change";
+import { GOAL_LABEL, clockFromProfile, isGoal } from "@/lib/goal-change";
 import type {
   Gain,
   MuscleGroup,
@@ -47,7 +47,7 @@ type SetRow = {
 type DayRow = { day_index: number; label: string | null; program_id: string };
 
 export type ShareContext = {
-  tz: string;
+  tz: DayClock; // the user's day ("My day ends")
   weightUnit: "kg" | "lbs";
   status: WeekStatus | null;
   sessions: Map<string, SessionRow>;
@@ -296,10 +296,10 @@ function findPRs(sets: SetRow[], inside: (s: SetRow) => boolean, cutoffISO: stri
 export async function loadShareContext(supabase: Supa, userId: string): Promise<ShareContext> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("timezone, weight_unit, primary_goal")
+    .select("timezone, day_end_mode, day_end_hour, weight_unit, primary_goal")
     .eq("id", userId)
     .maybeSingle();
-  const tz = (profile?.timezone as string | null) ?? DEFAULT_TZ;
+  const tz = await clockFromProfile(profile, supabase, userId);
   const weightUnit: "kg" | "lbs" = profile?.weight_unit === "lbs" ? "lbs" : "kg";
   const goalLabel = isGoal(profile?.primary_goal) ? GOAL_LABEL[profile.primary_goal] : null;
 

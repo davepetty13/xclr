@@ -43,7 +43,8 @@ export async function AiUsageCard({
   userId: string;
   showCost?: boolean;
 }) {
-  const tz = await getUserTz(supabase, userId);
+  // Calendar month (same as the limit), not the "My day ends" setting.
+  const tz = (await getUserTz(supabase, userId)).tz;
   const monthStart = `${todayLocal(tz).slice(0, 8)}01`;
   const start = localDayStartISO(monthStart, tz);
   const end = localDayStartISO(nextMonthStart(monthStart), tz);

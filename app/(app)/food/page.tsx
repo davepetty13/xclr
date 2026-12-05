@@ -33,11 +33,12 @@ export default async function FoodPage() {
     .order("times_logged", { ascending: false })
     .limit(12);
 
-  const dateLabel = new Date().toLocaleDateString("en-US", {
+  // The user's day ("My day ends"), which may still be yesterday after midnight.
+  const dateLabel = new Date(`${win.date}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
     day: "numeric",
-    timeZone: tz,
+    timeZone: "UTC",
   });
 
   return (

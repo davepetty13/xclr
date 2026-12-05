@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getUserTz } from "@/lib/goal-change";
+import { localDate, prettyDate } from "@/lib/time";
 import { epley1RM } from "@/lib/training";
 import { formatLoad, type LoadType } from "@/lib/program-schema";
 import { getCurrentUser } from "@/lib/session";
@@ -92,13 +93,13 @@ export default async function WorkoutHistoryPage() {
         <p className="glass p-4 text-sm font-medium text-muted">
           No sessions yet. Log one from Today and it shows up here.
         </p>
-        <WatchWorkouts userId={user.id} tz={tz} />
+        <WatchWorkouts userId={user.id} tz={tz.tz} />
       </div>
     );
 
   return (
     <div className="space-y-3">
-      <WatchWorkouts userId={user.id} tz={tz} />
+      <WatchWorkouts userId={user.id} tz={tz.tz} />
       {sessionList.map((sess) => {
         const sets = bySession.get(sess.id as string) ?? [];
         // Volume counts real external load only: total kg, and per-side kg × 2.
@@ -115,10 +116,8 @@ export default async function WorkoutHistoryPage() {
           list.push(r);
           byEx.set(r.exId, list);
         }
-        const date = new Date(sess.performed_at as string).toLocaleDateString(
-          undefined,
-          { weekday: "short", month: "short", day: "numeric", timeZone: tz }
-        );
+        // The user's day it counted toward ("My day ends": 1 AM can be yesterday).
+        const date = prettyDate(localDate(tz, new Date(sess.performed_at as string)));
         const share = shareCtx ? sessionShare(shareCtx, sess.id as string) : null;
         return (
           <section key={sess.id as string} className="glass px-4 py-3.5">

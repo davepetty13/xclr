@@ -1,5 +1,5 @@
 import type { createClient } from "@/lib/supabase/server";
-import { addDays, localDate, localDayStartISO, todayLocal } from "@/lib/time";
+import { addDays, localDate, localDayStartISO, todayLocal, type TzLike } from "@/lib/time";
 import { parseDayEdits, type DayItem } from "@/lib/day-edits";
 import { asCategory, guessCategory } from "@/lib/home-swaps";
 import type { LoadType } from "@/lib/program-schema";
@@ -105,7 +105,7 @@ export function fitWeek(
 export async function getWeekStatus(
   supabase: Supa,
   userId: string,
-  tz: string
+  tz: TzLike
 ): Promise<WeekStatus | null> {
   // One query for the active program + its week fields (was two).
   const { data: prog } = await supabase

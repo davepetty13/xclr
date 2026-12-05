@@ -7,7 +7,7 @@ import { deadlineAfter } from "@/lib/ai-call";
 import { getActiveProgram, getWeekStatus } from "@/lib/programs";
 import { getUserTz, goalsLine } from "@/lib/goal-change";
 import { EVERYDAY_ACTIVITY, EVERYDAY_VALUES } from "@/lib/onboarding-options";
-import { addDays, localDate, localDayStartISO, noonOnLocalDateISO, todayLocal } from "@/lib/time";
+import { addDays, localDate, localDayStartISO, noonOnLocalDateISO, todayLocal, type TzLike } from "@/lib/time";
 import { resolveExerciseIds } from "@/lib/exercises";
 import { ACTIVITY_DAYS_BACK, cleanName, describeDayEdit, parseDayEdits } from "@/lib/day-edits";
 import { asCategory, guessCategory } from "@/lib/home-swaps";
@@ -46,7 +46,7 @@ export type NewWeekResult =
 type Supa = ReturnType<typeof createClient>;
 
 // The active program's week fields, scoped to the caller.
-async function loadWeek(supabase: Supa, userId: string, programId: string, tz: string) {
+async function loadWeek(supabase: Supa, userId: string, programId: string, tz: TzLike) {
   const { data } = await supabase
     .from("programs")
     .select("current_week, week_started_on, week_start, created_at")
@@ -71,7 +71,7 @@ async function advanceWeek(
   userId: string,
   programId: string,
   mode: "repeat" | "fresh",
-  tz: string
+  tz: TzLike
 ): Promise<{ ok: true; week: number; previousStart: string } | { ok: false }> {
   const cur = await loadWeek(supabase, userId, programId, tz);
   const week = mode === "fresh" ? cur.week + 1 : cur.week;

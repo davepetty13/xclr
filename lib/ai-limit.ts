@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getUserTz } from "@/lib/goal-change";
-import { localDate, localDayStartISO } from "@/lib/time";
+import { localDate, localDayStartISO, zoneOf, type TzLike } from "@/lib/time";
 
 // Monthly AI limit per person (app_members.ai_limit_usd, default $1.50).
 // The owner has no limit. Spend = sum of ai_usage.cost_usd since the 1st of
@@ -56,8 +56,9 @@ export type CoachUse = {
 
 // The signed-in user's own member row is readable through RLS (migration 010).
 // No row → no AI (fail closed: a stranger can never spend).
-export async function getCoachUse(supabase: Supa, userId: string, tzIn?: string): Promise<CoachUse> {
-  const tz = tzIn ?? (await getUserTz(supabase, userId));
+export async function getCoachUse(supabase: Supa, userId: string, tzIn?: TzLike): Promise<CoachUse> {
+  // The monthly limit follows the calendar month, not the "day ends" setting.
+  const tz = zoneOf(tzIn ?? (await getUserTz(supabase, userId)));
   const { data: rows, error } = await supabase
     .from("app_members")
     .select("role, status, ai_limit_usd")

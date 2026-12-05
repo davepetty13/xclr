@@ -1,5 +1,6 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { createClient } from "@/lib/supabase/server";
-import { DEFAULT_TZ } from "@/lib/time";
+import { DEFAULT_TZ, addDays, type DayClock, type DayEndMode } from "@/lib/time";
 
 type Supa = ReturnType<typeof createClient>;
 
@@ -132,8 +133,44 @@ export async function applyGoalChange(
   return { ok: true };
 }
 
-// The user's timezone (falls back to Manila).
-export async function getUserTz(supabase: Supa, userId: string): Promise<string> {
-  const { data } = await supabase.from("profiles").select("timezone").eq("id", userId).maybeSingle();
-  return (data?.timezone as string | null) ?? DEFAULT_TZ;
+// The user's day clock: timezone (falls back to Manila) plus when their day
+// ends (midnight / a set hour / when they tap "End my day"). Pass it to the
+// lib/time helpers; use clock.tz where a plain IANA zone is needed.
+export async function getUserTz(supabase: Supa, userId: string): Promise<DayClock> {
+  const { data } = await supabase
+    .from("profiles")
+    .select("timezone, day_end_mode, day_end_hour")
+    .eq("id", userId)
+    .maybeSingle();
+  return clockFromProfile(data, supabase, userId);
+}
+
+export function dayEndMode(v: unknown): DayEndMode {
+  return v === "time" || v === "tap" ? v : "midnight";
+}
+
+// Build a DayClock from a profile row; tap mode also loads the last 60 days'
+// "End my day" taps (older days fall back to the latest-end hour).
+export async function clockFromProfile(
+  p: { timezone?: unknown; day_end_mode?: unknown; day_end_hour?: unknown } | null,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: SupabaseClient<any, any, any>,
+  userId: string
+): Promise<DayClock> {
+  const tz = (p?.timezone as string | null) ?? DEFAULT_TZ;
+  const mode = dayEndMode(p?.day_end_mode);
+  const hour = Number(p?.day_end_hour);
+  const clock: DayClock = { tz, mode, hour: hour >= 1 && hour <= 6 ? hour : 0 };
+  if (clock.hour === 0) clock.mode = "midnight";
+  if (clock.mode === "tap") {
+    const since = addDays(new Date().toISOString().slice(0, 10), -62);
+    const { data } = await supabase
+      .from("day_ends")
+      .select("local_date, ended_at")
+      .eq("user_id", userId)
+      .gte("local_date", since);
+    clock.ends = {};
+    for (const r of data ?? []) clock.ends[r.local_date as string] = r.ended_at as string;
+  }
+  return clock;
 }

@@ -1,14 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays, localDate } from "@/lib/time";
+import { addDays, localDate, zoneOf, type TzLike } from "@/lib/time";
 import { isInternalPath } from "@/lib/safe-url";
 import type { InboxItem } from "@/components/app/notify-bell";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
-function whenLabel(iso: string, tz: string, today: string): string {
+function whenLabel(iso: string, clock: TzLike, today: string): string {
   const at = new Date(iso);
-  const day = localDate(tz, at);
+  const day = localDate(clock, at);
+  const tz = zoneOf(clock);
   if (day === today) return at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
   if (day === addDays(today, -1)) return "Yesterday";
   if (day >= addDays(today, -6)) return at.toLocaleDateString("en-US", { weekday: "short", timeZone: tz });
@@ -16,7 +17,7 @@ function whenLabel(iso: string, tz: string, today: string): string {
 }
 
 // The newest 30 reminders for the bell (RLS + user_id filter).
-export async function loadInbox(supabase: Supa, userId: string, tz: string, today: string): Promise<InboxItem[]> {
+export async function loadInbox(supabase: Supa, userId: string, tz: TzLike, today: string): Promise<InboxItem[]> {
   const { data, error } = await supabase
     .from("notifications")
     .select("id, kind, title, body, url, action, created_at, read_at")

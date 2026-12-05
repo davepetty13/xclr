@@ -1,3 +1,4 @@
+import { dayEndMode } from "@/lib/goal-change";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { kgToLbs } from "@/lib/units";
@@ -34,7 +35,7 @@ export default async function ProfilePage() {
     supabase
       .from("profiles")
       .select(
-        "display_name, height_cm, sex, birthdate, weight_unit, timezone, primary_goal, goals, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, equipment, training_notes, health_data_consent_at"
+        "display_name, height_cm, sex, birthdate, weight_unit, timezone, day_end_mode, day_end_hour, primary_goal, goals, sports, training_days_per_week, session_minutes, preferred_days, preferred_time, training_experience, equipment_access, equipment, training_notes, health_data_consent_at"
       )
       .eq("id", user.id)
       .single(),
@@ -142,7 +143,14 @@ export default async function ProfilePage() {
 
       <ProfileHealth consentOn={consentOn} items={items} />
 
-      <ProfileSettingsForm initial={{ weight_unit: unit, timezone: tz }} />
+      <ProfileSettingsForm
+        initial={{
+          weight_unit: unit,
+          timezone: tz,
+          day_end_mode: dayEndMode(p?.day_end_mode),
+          day_end_hour: Number(p?.day_end_hour) || 0,
+        }}
+      />
 
       <section aria-labelledby="phone-h" className="flex flex-col gap-2">
         <h2 id="phone-h" className="px-1 pt-1 text-xs font-bold text-muted">

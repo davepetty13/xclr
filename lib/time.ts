@@ -4,6 +4,31 @@
 
 export const DEFAULT_TZ = "Asia/Manila";
 
+// "My day ends" (v3.16). A user's day can end at midnight (default), at a
+// fixed early-morning hour, or when they tap "End my day" (with `hour` as the
+// latest it can run to, so a forgotten tap never leaves a day open). Pass a
+// DayClock anywhere a tz is taken and the helpers below follow the user's
+// day; pass a plain tz string and they follow the calendar (Watch data).
+export type DayEndMode = "midnight" | "time" | "tap";
+export const DAY_END_HOURS = [1, 2, 3, 4, 5, 6] as const;
+export const TAP_EARLIEST_HOUR = 18; // "End my day" works from 6 PM
+export type DayClock = {
+  tz: string;
+  mode: DayEndMode;
+  hour: number; // 1–6: the end time ("time") or the latest end ("tap")
+  ends?: Record<string, string>; // tap mode: local date ended → ISO instant
+};
+export type TzLike = string | DayClock | null | undefined;
+
+export function isDayClock(t: TzLike): t is DayClock {
+  return typeof t === "object" && t !== null;
+}
+
+// The IANA zone of a tz or DayClock.
+export function zoneOf(t: TzLike): string {
+  return safeTz(isDayClock(t) ? t.tz : t);
+}
+
 function safeTz(tz: string | null | undefined): string {
   if (!tz) return DEFAULT_TZ;
   try {
@@ -31,15 +56,35 @@ function offsetMinutes(tz: string, at: Date): number {
   return Math.round((asUtc - at.getTime()) / 60_000);
 }
 
-// The local calendar date (YYYY-MM-DD) of an instant in the user's zone.
-export function localDate(tz?: string | null, at: Date = new Date()): string {
-  const zone = safeTz(tz);
+// The calendar date (YYYY-MM-DD) of an instant in a zone.
+function calendarDate(zone: string, at: Date): string {
   const shifted = new Date(at.getTime() + offsetMinutes(zone, at) * 60_000);
   return shifted.toISOString().slice(0, 10);
 }
 
-// Today's local date (YYYY-MM-DD).
-export function todayLocal(tz?: string | null): string {
+// The UTC instant when a calendar date starts (local midnight) in a zone.
+function calendarStart(dateISO: string, zone: string): Date {
+  const guess = new Date(`${dateISO}T00:00:00Z`);
+  const off = offsetMinutes(zone, guess);
+  return new Date(guess.getTime() - off * 60_000);
+}
+
+// The date (YYYY-MM-DD) an instant belongs to: the user's day for a DayClock,
+// the calendar day for a plain tz.
+export function localDate(tz?: TzLike, at: Date = new Date()): string {
+  const zone = zoneOf(tz);
+  const cal = calendarDate(zone, at);
+  if (!isDayClock(tz) || tz.mode === "midnight") return cal;
+  const t = at.getTime();
+  if (t < new Date(localDayStartISO(cal, tz)).getTime()) return addDays(cal, -1);
+  // Tap mode: ended early (e.g. 10 PM) → the rest of the evening is tomorrow.
+  if (t >= new Date(localDayStartISO(addDays(cal, 1), tz)).getTime()) return addDays(cal, 1);
+  return cal;
+}
+
+// Today's date (YYYY-MM-DD) — the user's day for a DayClock. Always worked
+// out from the clock, so after days away it is simply the real day again.
+export function todayLocal(tz?: TzLike): string {
   return localDate(tz);
 }
 
@@ -52,23 +97,34 @@ export function addDays(dateISO: string, days: number): string {
 
 // The UTC instant (ISO string) when a local date starts — e.g. midnight in
 // Manila on 2026-11-26 → "2026-11-25T16:00:00.000Z". Use for logged_at >= ...
-export function localDayStartISO(dateISO: string, tz?: string | null): string {
-  const zone = safeTz(tz);
-  const guess = new Date(`${dateISO}T00:00:00Z`);
-  const off = offsetMinutes(zone, guess);
-  return new Date(guess.getTime() - off * 60_000).toISOString();
+// With a DayClock: when that user's day starts (e.g. 3 AM, or when they
+// tapped "End my day" on the day before).
+export function localDayStartISO(dateISO: string, tz?: TzLike): string {
+  const zone = zoneOf(tz);
+  const mid = calendarStart(dateISO, zone);
+  if (!isDayClock(tz) || tz.mode === "midnight" || !(tz.hour >= 1 && tz.hour <= 6)) return mid.toISOString();
+  const latest = mid.getTime() + tz.hour * 3_600_000;
+  if (tz.mode === "tap") {
+    const tapped = tz.ends?.[addDays(dateISO, -1)];
+    const at = tapped ? new Date(tapped).getTime() : NaN;
+    // Only a tap between 6 PM the evening before and the latest end counts.
+    const earliest = mid.getTime() - (24 - TAP_EARLIEST_HOUR) * 3_600_000;
+    if (Number.isFinite(at) && at >= earliest && at <= latest) return new Date(at).toISOString();
+  }
+  return new Date(latest).toISOString();
 }
 
 // Start of today and start of tomorrow (local), as UTC ISO strings.
-export function todayWindow(tz?: string | null): { start: string; end: string; date: string } {
+export function todayWindow(tz?: TzLike): { start: string; end: string; date: string } {
   const date = todayLocal(tz);
   return { date, start: localDayStartISO(date, tz), end: localDayStartISO(addDays(date, 1), tz) };
 }
 
 // A timestamp to store for something eaten on a past local date (noon local,
 // so it lands safely inside that day).
-export function noonOnLocalDateISO(dateISO: string, tz?: string | null): string {
-  const start = new Date(localDayStartISO(dateISO, tz));
+// Calendar noon is inside the user's day in every mode.
+export function noonOnLocalDateISO(dateISO: string, tz?: TzLike): string {
+  const start = calendarStart(dateISO, zoneOf(tz));
   return new Date(start.getTime() + 12 * 3_600_000).toISOString();
 }
 
@@ -81,9 +137,9 @@ export function prettyDate(dateISO: string): string {
 // A sensible meal when the user didn't say one, from the local clock:
 // 5:00–10:29 breakfast, 10:30–15:29 lunch, 15:30–17:29 snack,
 // 17:30–21:59 dinner, otherwise snack.
-export function mealForLocalTime(at: Date = new Date(), tz?: string | null): "breakfast" | "lunch" | "snack" | "dinner" {
+export function mealForLocalTime(at: Date = new Date(), tz?: TzLike): "breakfast" | "lunch" | "snack" | "dinner" {
   const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz || DEFAULT_TZ,
+    timeZone: zoneOf(tz),
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -96,4 +152,41 @@ export function mealForLocalTime(at: Date = new Date(), tz?: string | null): "br
   if (t >= 930 && t < 1050) return "snack";
   if (t >= 1050 && t < 1320) return "dinner";
   return "snack";
+}
+
+// "3 AM" style label for an hour 0–23.
+export function hourLabel(h: number): string {
+  const hr = ((h % 24) + 24) % 24;
+  const suffix = hr < 12 ? "AM" : "PM";
+  return `${hr % 12 === 0 ? 12 : hr % 12} ${suffix}`;
+}
+
+// What Today needs to show the "My day ends" state.
+export function dayEndInfo(clock: DayClock, now: Date = new Date()) {
+  const today = localDate(clock, now);
+  const calToday = calendarDate(zoneOf(clock), now);
+  const mid = calendarStart(today, zoneOf(clock)).getTime();
+  const t = now.getTime();
+  const tapMode = clock.mode === "tap" && clock.hour >= 1;
+  // The latest moment today can run to (tomorrow at the set hour).
+  const latestEnd = mid + 24 * 3_600_000 + clock.hour * 3_600_000;
+  // A tap on the day before that actually started today.
+  const prev = addDays(today, -1);
+  const tapped = tapMode ? clock.ends?.[prev] : undefined;
+  const endedPrevAt = tapped && localDayStartISO(today, clock) === new Date(tapped).toISOString() ? tapped : null;
+  return {
+    today,
+    calToday,
+    // Past midnight but the user's day hasn't ended yet.
+    stillPrevious: today < calToday,
+    canEnd: tapMode && t >= mid + TAP_EARLIEST_HOUR * 3_600_000 && t < latestEnd,
+    endedPrevAt,
+    canUndo: !!endedPrevAt && t < mid + clock.hour * 3_600_000,
+    label:
+      clock.mode === "midnight" || clock.hour < 1
+        ? "resets 12 AM"
+        : clock.mode === "time"
+          ? `day ends ${hourLabel(clock.hour)}`
+          : `ends when you tap · latest ${hourLabel(clock.hour)}`,
+  };
 }

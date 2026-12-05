@@ -163,18 +163,28 @@ export async function saveGoals(input: { goals: string[] }): Promise<ProfileResu
 export async function saveSettings(input: {
   weight_unit: string;
   timezone: string;
+  day_end_mode?: string;
+  day_end_hour?: number;
 }): Promise<ProfileResult> {
   const s = await signedIn();
   if (!s) return SIGNED_OUT;
   if (input?.weight_unit !== "kg" && input?.weight_unit !== "lbs")
     return { ok: false, error: "Pick kg or lbs." };
   if (!validTz(input?.timezone)) return { ok: false, error: "Pick a timezone from the list." };
+  // "My day ends" (migration 013): midnight, a set hour, or "End my day".
+  const mode = input?.day_end_mode ?? "midnight";
+  if (mode !== "midnight" && mode !== "time" && mode !== "tap") return { ok: false, error: "Pick when your day ends." };
+  const hour = mode === "midnight" ? 0 : Number(input?.day_end_hour);
+  if (mode !== "midnight" && !(Number.isInteger(hour) && hour >= 1 && hour <= 6))
+    return { ok: false, error: "Pick a time between 1 AM and 6 AM." };
 
   const { error } = await s.supabase
     .from("profiles")
     .update({
       weight_unit: input.weight_unit,
       timezone: input.timezone,
+      day_end_mode: mode,
+      day_end_hour: hour,
       updated_at: new Date().toISOString(),
     })
     .eq("id", s.userId);

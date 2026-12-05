@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { kgToLbs } from "@/lib/units";
 import { getDayPlan, getWeekStatus } from "@/lib/programs";
 import { GOAL_LABEL, getUserTz, isGoal } from "@/lib/goal-change";
-import { addDays, localDayStartISO, todayLocal } from "@/lib/time";
+import { addDays, dayEndInfo, hourLabel, localDayStartISO, prettyDate, todayLocal } from "@/lib/time";
+import { DayEndBar } from "@/components/app/day-end-bar";
 import { WeightSparkline } from "@/components/app/weight-sparkline";
 import { QuickLog, type QuickLogItem } from "@/components/app/quick-log";
 import { MEALS } from "@/lib/parse-schema";
@@ -181,7 +182,7 @@ export default async function TodayPage() {
     (health != null &&
       (health.steps != null || health.active_kcal != null || health.sleep_minutes != null || health.resting_hr != null));
   const syncedAt = health?.updated_at
-    ? new Date(health.updated_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz })
+    ? new Date(health.updated_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz.tz })
     : null;
   const healthSource = (healthRow as { source?: string } | null)?.source;
   const sourceLabel =
@@ -198,14 +199,19 @@ export default async function TodayPage() {
   }));
 
   const firstName = (profile?.display_name ?? "").split(" ")[0] || "there";
-  const hour = localHour(tz);
+  const hour = localHour(tz.tz);
   const greeting = hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
-  const dateLine = `${new Date().toLocaleDateString("en-US", {
+  // The user's day (may still be yesterday at 1 AM) — see "My day ends".
+  const dayInfo = dayEndInfo(tz);
+  const dateLine = `${new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
     day: "numeric",
-    timeZone: tz,
-  })} · resets 12 AM ${cityFromTz(tz)}`;
+    timeZone: "UTC",
+  })} · ${dayInfo.label} ${cityFromTz(tz.tz)}`;
+  const endedAtLabel = dayInfo.endedPrevAt
+    ? new Date(dayInfo.endedPrevAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz.tz })
+    : null;
 
   // Group today's foods by meal for the list.
   const grouped = MEALS.map((m) => ({
@@ -235,6 +241,20 @@ export default async function TodayPage() {
           <NotifyBell items={inbox} />
         </div>
       </header>
+
+      {tz.mode !== "midnight" ? (
+        <DayEndBar
+          mode={tz.mode}
+          dayLabel={prettyDate(today)}
+          nextLabel={prettyDate(addDays(today, 1))}
+          stillPrevious={dayInfo.stillPrevious}
+          endsAtLabel={hourLabel(tz.hour)}
+          canEnd={dayInfo.canEnd}
+          endedAtLabel={endedAtLabel}
+          prevLabel={prettyDate(addDays(today, -1))}
+          canUndo={dayInfo.canUndo}
+        />
+      ) : null}
 
       {/* The one top band: calories left today */}
       <section aria-label="Calories today" className="band">

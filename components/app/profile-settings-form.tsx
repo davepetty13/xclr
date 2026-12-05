@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveSettings } from "@/app/(app)/profile/actions";
+import { DAY_END_HOURS, hourLabel, type DayEndMode } from "@/lib/time";
 import { Chip, ChipGroup, FieldTitle, ProfileSection, SaveRow, inputClass } from "@/components/app/profile-ui";
 
 const TIMEZONES: { value: string; label: string }[] = [
@@ -29,11 +30,13 @@ const TIMEZONES: { value: string; label: string }[] = [
 export function ProfileSettingsForm({
   initial,
 }: {
-  initial: { weight_unit: "kg" | "lbs"; timezone: string };
+  initial: { weight_unit: "kg" | "lbs"; timezone: string; day_end_mode: DayEndMode; day_end_hour: number };
 }) {
   const router = useRouter();
   const [unit, setUnit] = useState(initial.weight_unit);
   const [tz, setTz] = useState(initial.timezone || "Asia/Manila");
+  const [dayMode, setDayMode] = useState<DayEndMode>(initial.day_end_mode);
+  const [dayHour, setDayHour] = useState<number>(initial.day_end_hour >= 1 ? initial.day_end_hour : 4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -45,7 +48,12 @@ export function ProfileSettingsForm({
     setError(null);
     setSaved(false);
     setBusy(true);
-    const r = await saveSettings({ weight_unit: unit, timezone: tz });
+    const r = await saveSettings({
+      weight_unit: unit,
+      timezone: tz,
+      day_end_mode: dayMode,
+      day_end_hour: dayMode === "midnight" ? 0 : dayHour,
+    });
     setBusy(false);
     if (!r.ok) setError(r.error);
     else {
@@ -78,6 +86,48 @@ export function ProfileSettingsForm({
           Sets when your day starts for food, sleep and training.
         </span>
       </label>
+
+      <ChipGroup label="My day ends">
+        {(
+          [
+            ["midnight", "At midnight"],
+            ["time", "At a time I pick"],
+            ["tap", "When I tap End my day"],
+          ] as const
+        ).map(([m, label]) => (
+          <Chip
+            key={m}
+            role="radio"
+            on={dayMode === m}
+            onClick={() => {
+              setDayMode(m);
+              if (m === "time" && initial.day_end_mode !== "time" && dayHour === 4) setDayHour(3);
+            }}
+          >
+            {label}
+          </Chip>
+        ))}
+      </ChipGroup>
+      {dayMode !== "midnight" ? (
+        <label className="-mt-1 block">
+          <FieldTitle>{dayMode === "time" ? "Ends at" : "Latest it can end"}</FieldTitle>
+          <select className={inputClass} value={dayHour} onChange={(e) => setDayHour(Number(e.target.value))}>
+            {DAY_END_HOURS.map((h) => (
+              <option key={h} value={h}>
+                {hourLabel(h)} (the morning after)
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      <p className="-mt-2 text-xs font-medium text-muted">
+        {dayMode === "midnight"
+          ? "Food you log after 12 AM counts toward the new day."
+          : dayMode === "time"
+            ? `Up late? Food you log before ${hourLabel(dayHour)} still counts toward the day before.`
+            : `Tap End my day on Today when you're done (from 6 PM). If you forget, it ends at ${hourLabel(dayHour)}. Away for a few days? Xclr just picks up on the real day.`}{" "}
+        Watch steps and sleep stay on the calendar date.
+      </p>
 
       <SaveRow busy={busy} error={error} saved={saved} onSave={() => void save()} />
     </ProfileSection>

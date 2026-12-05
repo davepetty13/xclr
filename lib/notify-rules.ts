@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getDayPlan, getWeekStatus } from "@/lib/programs";
-import { addDays, DEFAULT_TZ, localDayStartISO, todayLocal } from "@/lib/time";
+import { addDays, DEFAULT_TZ, localDayStartISO, todayLocal, type DayClock } from "@/lib/time";
+import { clockFromProfile } from "@/lib/goal-change";
 import { MEAL_COUNTS, inQuietHours, readPrefs, timeLabel, toMinutes, type NotifyPrefs } from "@/lib/notify-prefs";
 import { pushToUser } from "@/lib/push";
 import { OWNER_USER_ID } from "@/lib/owner";
@@ -58,8 +59,10 @@ const MEAL_SLOTS = [
 type Ctx = {
   admin: Supa;
   userId: string;
-  tz: string;
-  today: string;
+  tz: string; // IANA zone (clock times, labels)
+  clock: DayClock; // the user's day ("My day ends" setting)
+  today: string; // the user's day — may still be yesterday at 1 AM
+  calToday: string; // the calendar date (Watch data is per calendar day)
   now: number; // local minute of day
   weekday: string;
   prefs: NotifyPrefs;
@@ -72,7 +75,7 @@ function loaders(c: Ctx) {
     if (!memo.has(k)) memo.set(k, f());
     return memo.get(k) as Promise<T>;
   };
-  const dayStart = localDayStartISO(c.today, c.tz);
+  const dayStart = localDayStartISO(c.today, c.clock);
   return {
     profile: () =>
       once("profile", async () => {
@@ -94,7 +97,7 @@ function loaders(c: Ctx) {
       }),
     week: () =>
       once("week", () =>
-        getWeekStatus(c.admin as unknown as Parameters<typeof getWeekStatus>[0], c.userId, c.tz)
+        getWeekStatus(c.admin as unknown as Parameters<typeof getWeekStatus>[0], c.userId, c.clock)
       ),
     sessionsToday: () =>
       once("sessionsToday", async () => {
@@ -126,7 +129,7 @@ async function usualDish(c: Ctx, meal: string) {
     .select("name")
     .eq("user_id", c.userId)
     .eq("meal", meal)
-    .gte("logged_at", localDayStartISO(addDays(c.today, -30), c.tz))
+    .gte("logged_at", localDayStartISO(addDays(c.today, -30), c.clock))
     .limit(200);
   const counts = new Map<string, number>();
   for (const r of logs ?? []) {
@@ -179,7 +182,7 @@ async function plannedDay(c: Ctx, l: L) {
     .eq("user_id", c.userId)
     .eq("program_id", status.program.id)
     .eq("week_started_on", status.weekStartedOn)
-    .gte("created_at", localDayStartISO(c.today, c.tz));
+    .gte("created_at", localDayStartISO(c.today, c.clock));
   const skippedToday = new Set((skipsToday ?? []).map((k) => k.program_day_id as string));
   if (skippedToday.size) {
     const wouldBeNext = status.days.find((d) => d.inWeek && !d.done && (!d.skipped || skippedToday.has(d.id)));
@@ -393,7 +396,7 @@ async function watchReminders(c: Ctx, l: L, out: Candidate[]) {
     .from("health_daily")
     .select("steps, sleep_minutes")
     .eq("user_id", c.userId)
-    .eq("local_date", c.today)
+    .eq("local_date", c.calToday)
     .maybeSingle();
 
   if (wantSync && !day) {
@@ -402,7 +405,7 @@ async function watchReminders(c: Ctx, l: L, out: Candidate[]) {
       title: "Watch hasn't synced today",
       body: "Xclr didn't get today's Watch data. Unlock your phone and tap Xclr Sync.",
       url: "/profile/health-sync",
-      dedupe_key: `sync_missing:${c.today}`,
+      dedupe_key: `sync_missing:${c.calToday}`,
     });
   }
 
@@ -414,7 +417,7 @@ async function watchReminders(c: Ctx, l: L, out: Candidate[]) {
         title: "Steps are low today",
         body: `${fmt(day.steps)} of ${fmt(target)} steps so far. A 20-minute walk after dinner closes most of it.`,
         url: "/",
-        dedupe_key: `steps_low:${c.today}`,
+        dedupe_key: `steps_low:${c.calToday}`,
       });
     }
   }
@@ -432,13 +435,16 @@ async function watchReminders(c: Ctx, l: L, out: Candidate[]) {
         ? `You slept ${h}h ${m}m last night. Keep today's ${name} on the lighter side — fewer sets is fine.`
         : `You slept ${h}h ${m}m last night. Go easy on hard training today.`,
       url: "/workout",
-      dedupe_key: `sleep_short:${c.today}`,
+      dedupe_key: `sleep_short:${c.calToday}`,
     });
   }
 }
 
-export async function evaluateUser(admin: Supa, userId: string, prefsRow: Record<string, unknown>, tzRaw: string | null) {
-  const tz = tzRaw || DEFAULT_TZ;
+export type NotifyProfile = { timezone?: unknown; day_end_mode?: unknown; day_end_hour?: unknown } | null;
+
+export async function evaluateUser(admin: Supa, userId: string, prefsRow: Record<string, unknown>, profile: NotifyProfile) {
+  const clock = await clockFromProfile(profile, admin, userId);
+  const tz = clock.tz || DEFAULT_TZ;
   const at = new Date();
   let parts: { minutes: number; weekday: string };
   try {
@@ -447,7 +453,7 @@ export async function evaluateUser(admin: Supa, userId: string, prefsRow: Record
     parts = localParts(DEFAULT_TZ, at);
   }
   const prefs = readPrefs(prefsRow);
-  const c: Ctx = { admin, userId, tz, today: todayLocal(tz), now: parts.minutes, weekday: parts.weekday, prefs };
+  const c: Ctx = { admin, userId, tz, clock, today: todayLocal(clock), calToday: todayLocal(tz), now: parts.minutes, weekday: parts.weekday, prefs };
   // Quiet hours only stop the phone buzzing: the bell still gets every reminder.
   const quiet = inQuietHours(prefs, c.now);
 
@@ -517,10 +523,13 @@ export async function runNotify(admin: Supa) {
   }
   const allowedRows = (rows ?? []).filter((r) => allowedIds.has(r.user_id as string));
   const ids = allowedRows.map((r) => r.user_id as string);
-  const tzById = new Map<string, string | null>();
+  const profById = new Map<string, NotifyProfile>();
   if (ids.length) {
-    const { data: profs } = await admin.from("profiles").select("id, timezone").in("id", ids);
-    for (const p of profs ?? []) tzById.set(p.id as string, (p.timezone as string | null) ?? null);
+    const { data: profs } = await admin
+      .from("profiles")
+      .select("id, timezone, day_end_mode, day_end_hour")
+      .in("id", ids);
+    for (const p of profs ?? []) profById.set(p.id as string, p);
   }
   let users = 0;
   let created = 0;
@@ -528,7 +537,7 @@ export async function runNotify(admin: Supa) {
   let failed = 0;
   for (const r of allowedRows) {
     try {
-      const res = await evaluateUser(admin, r.user_id as string, r, tzById.get(r.user_id as string) ?? null);
+      const res = await evaluateUser(admin, r.user_id as string, r, profById.get(r.user_id as string) ?? null);
       users++;
       created += res.created;
       pushed += res.pushed;
