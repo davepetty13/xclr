@@ -97,7 +97,7 @@ export default async function WorkoutTodayPage({
       ? "building"
       : planState.pending
         ? "ready"
-        : !planState.any && status.week > 1 && daysIn <= 3
+        : planState.failed || (!planState.any && status.week > 1 && daysIn <= 3)
           ? "manual"
           : null;
   const atHome = !!homeRow;
@@ -171,6 +171,7 @@ export default async function WorkoutTodayPage({
           mode={planMode}
           week={status.weekEnded ? status.week + 1 : status.week}
           plan={planState.pending}
+          failed={planState.failed}
           big
         />
       ) : null}

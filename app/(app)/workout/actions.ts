@@ -43,12 +43,16 @@ async function advanceWeek(
 ): Promise<{ ok: true; week: number; previousStart: string } | { ok: false }> {
   const cur = await loadWeek(supabase, userId, programId, tz);
   const week = mode === "fresh" ? cur.week + 1 : cur.week;
-  const { error } = await supabase
+  // Only if the week is still the one we read (a double tap, or the weekly
+  // plan having just started the next week, can't move it twice).
+  let q = supabase
     .from("programs")
     .update({ current_week: week, week_started_on: todayLocal(tz) })
     .eq("id", programId)
     .eq("user_id", userId);
-  if (error) return { ok: false };
+  q = cur.stored ? q.eq("week_started_on", cur.stored) : q.is("week_started_on", null);
+  const { data: moved, error } = await q.select("id");
+  if (error || !moved?.length) return { ok: false };
   return { ok: true, week, previousStart: cur.startedOn };
 }
 

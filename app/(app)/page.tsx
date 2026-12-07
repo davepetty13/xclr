@@ -144,7 +144,7 @@ export default async function TodayPage() {
   const planState = status && !status.weekEnded
     ? await getPlanState(supabase, user.id, status.program.id, status.weekStartedOn)
     : null;
-  const planMode: "auto" | "building" | "ready" | null = !status
+  const planMode: "auto" | "building" | "ready" | "manual" | null = !status
     ? null
     : status.weekEnded
       ? "auto"
@@ -152,7 +152,9 @@ export default async function TodayPage() {
         ? "building"
         : planState?.pending
           ? "ready"
-          : null;
+          : planState?.failed
+            ? "manual"
+            : null;
   const [exerciseCount, atHomeToday, { data: sleepRows }] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
@@ -281,6 +283,7 @@ export default async function TodayPage() {
           mode={planMode}
           week={status.weekEnded ? status.week + 1 : status.week}
           plan={planState?.pending ?? null}
+          failed={planState?.failed ?? false}
         />
       ) : null}
 

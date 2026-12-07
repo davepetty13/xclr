@@ -6,7 +6,7 @@ import { OWNER_USER_ID } from "@/lib/owner";
 import { getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
 import { zoneOf } from "@/lib/time";
-import { prepareWeekPlan } from "@/lib/weekly-plan";
+import { prepareWeekPlan, retryFailedPlan } from "@/lib/weekly-plan";
 
 // Weekly coach plan job. Supabase pg_cron calls this every 15 minutes with
 // `Authorization: Bearer ${CRON_SECRET}`. For anyone whose training week has
@@ -49,7 +49,17 @@ async function handle(request: Request) {
       out.checked++;
       const tz = await getUserTz(admin, userId);
       const status = await getWeekStatus(admin, userId, tz);
-      if (!status?.weekEnded || localHour(zoneOf(tz)) < 5) continue;
+      if (!status || localHour(zoneOf(tz)) < 5) continue;
+      if (!status.weekEnded) {
+        // This week's automatic build failed earlier → one retry.
+        const rr = await retryFailedPlan(admin, userId, Math.min(hardStop, Date.now() + 240_000));
+        if (rr !== "none") {
+          done++;
+          if (rr === "planned") out.planned++;
+          else out.failed++;
+        }
+        continue;
+      }
       done++;
       const r = await prepareWeekPlan(admin, userId, { deadline: Math.min(hardStop, Date.now() + 240_000), notify: true });
       if (!r.ok) {

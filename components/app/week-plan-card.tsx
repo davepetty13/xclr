@@ -19,11 +19,13 @@ export function WeekPlanCard({
   week,
   plan,
   big = false,
+  failed = false,
 }: {
   mode: "ready" | "building" | "auto" | "manual";
   week: number;
   plan?: Ready | null;
   big?: boolean;
+  failed?: boolean; // the automatic build failed
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -34,16 +36,19 @@ export function WeekPlanCard({
   const run = (fn: () => Promise<{ ok: boolean; error?: string; state?: string }>) =>
     start(async () => {
       setError(null);
+      let msg: string | null = null;
       try {
         const r = await fn();
         if (!r.ok) setError(r.error ?? "Something went wrong.");
-        else if (r.state === "approved") setNote("Approved — your plan for this week is set.");
-        else if (r.state === "nothing_logged") setNote("Nothing was logged last week, so this week starts with your usual plan.");
-        else if (r.state === "limited") setNote("Your coach limit is used up this month, so this week starts with your usual plan.");
+        else if (r.state === "approved") msg = "Approved — your plan for this week is set.";
+        else if (r.state === "nothing_logged") msg = "Nothing was logged last week, so this week starts with your usual plan.";
+        else if (r.state === "limited") msg = "Your coach limit is used up this month, so this week starts with your usual plan.";
       } catch {
         setError("That took too long or the connection dropped. Try again.");
       }
-      router.refresh();
+      // A message stays on screen until the next visit (a refresh would remove the card).
+      if (msg) setNote(msg);
+      else router.refresh();
     });
 
   // Week ended → build once, as soon as the screen opens.
@@ -126,8 +131,12 @@ export function WeekPlanCard({
     return (
       <section aria-label={`Week ${week} plan`} className="glass flex items-center justify-between gap-3 px-4 py-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold text-ink">No coach plan for Week {week} yet</p>
-          <p className="text-xs text-muted">Your coach looks at last week and adjusts this one. You approve it.</p>
+          <p className="text-sm font-bold text-ink">
+            {failed ? `Your coach couldn't build Week ${week} by itself` : `No coach plan for Week ${week} yet`}
+          </p>
+          <p className="text-xs text-muted">
+            {failed ? "Your usual plan is still there. Try again — it takes about a minute." : "Your coach looks at last week and adjusts this one. You approve it."}
+          </p>
           {error ? (
             <p role="alert" className="mt-1 text-xs font-semibold text-ember-text">
               {error}
@@ -135,7 +144,7 @@ export function WeekPlanCard({
           ) : null}
         </div>
         <button type="button" onClick={() => run(buildMyWeekPlan)} className="btn-primary shrink-0 px-3 text-[13px]">
-          Get my plan
+          {failed ? "Try again" : "Get my plan"}
         </button>
       </section>
     );

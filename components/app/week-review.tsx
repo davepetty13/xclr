@@ -182,7 +182,7 @@ function InjuryBanner({ inj, today }: { inj: ReviewInjury; today: string }) {
 function Recap({ recap }: { recap: PlanRecap }) {
   const lines: string[] = [];
   lines.push(
-    `Trained ${recap.sessions} of ${recap.planned} day${recap.planned === 1 ? "" : "s"}${recap.avg_rpe != null ? ` · avg effort RPE ${recap.avg_rpe}` : ""}`
+    `Trained ${recap.sessions} session${recap.sessions === 1 ? "" : "s"}${recap.avg_rpe != null ? ` · avg effort RPE ${recap.avg_rpe}` : ""}`
   );
   if (recap.skipped) lines.push(`${recap.skipped} day${recap.skipped === 1 ? "" : "s"} skipped`);
   if (recap.watch) lines.push(`${recap.watch} Watch workout${recap.watch === 1 ? "" : "s"}`);
@@ -252,10 +252,9 @@ export function WeekReview({
       r = { ok: false, error: "That took too long or the connection dropped. Try again." };
     }
     setBusy(null);
-    if (r.ok) {
-      onOk?.();
-      router.refresh();
-    } else setError(r.error ?? "Something went wrong.");
+    if (r.ok) onOk?.();
+    else setError(r.error ?? "Something went wrong.");
+    router.refresh(); // also after an error: the plan may have been decided anyway
   }
 
   const banners = injuries.map((i) => <InjuryBanner key={i.id} inj={i} today={today} />);

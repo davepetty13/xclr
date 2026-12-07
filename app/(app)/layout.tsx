@@ -28,7 +28,8 @@ export default async function AppLayout({
       .select("id", { count: "exact", head: true })
       .eq("user_id", user.id)
       .eq("status", "pending")
-      .not("plan_week_start", "is", null),
+      // Only a plan for this week or last (an old one doesn't light the dot).
+      .gte("plan_week_start", new Date(Date.now() - 8 * 86_400_000).toISOString().slice(0, 10)),
   ]);
 
   // Privacy welcome once, before onboarding (migration 010). Membership itself

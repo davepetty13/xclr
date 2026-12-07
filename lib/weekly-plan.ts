@@ -506,8 +506,11 @@ export async function runWeeklyReview(
       summary: proposal.summary,
       recap: buildRecap({
         sessions: (sessRows ?? []).length - (actRows ?? []).length,
-        planned: Array.from(dayInfo.values()).filter((d) => d.type !== "rest").length,
-        rpes: (setLogs ?? []).map((x) => Number(x.actual_rpe)).filter((n) => Number.isFinite(n) && n > 0),
+        planned: 0,
+        rpes: (setLogs ?? [])
+          .filter((x) => !activityIds.has(x.session_id as string) && !homeSessionIds.has(x.session_id as string))
+          .map((x) => Number(x.actual_rpe))
+          .filter((n) => Number.isFinite(n) && n > 0),
         notes: [...skipped.map((k) => k.note).filter((n): n is string => !!n), ...notes],
         skipped: skipped.length,
         watch: watchWorkouts.length,
@@ -593,6 +596,9 @@ export async function runWeeklyReview(
             );
           })
           .filter((x): x is NonNullable<typeof x> => x !== null);
+        // Exercises the coach named but we couldn't save → drop the day, never
+        // turn it into a rest day by accident ([] only when the coach meant rest).
+        if (dp.exercises.length && !items.length) return null;
         return {
           user_id: user.id,
           proposal_id: newId,
@@ -647,6 +653,16 @@ export async function prepareWeekPlan(
   const cur = await loadWeek(supabase, userId, program.id, tz);
   const today = todayLocal(tz);
 
+  // The "building" marker goes in FIRST, so Train / Today show progress (never
+  // a second "Get my plan") from the moment the week moves on.
+  const { data: marker } = await supabase
+    .from("progression_proposals")
+    .insert({ user_id: userId, program_id: program.id, week_start: cur.startedOn, plan_week_start: today, status: "building", summary: "Building…" })
+    .select("id")
+    .single();
+  const dropMarker = async () => {
+    if (marker?.id) await supabase.from("progression_proposals").delete().eq("id", marker.id as string).eq("user_id", userId);
+  };
   let upd = supabase
     .from("programs")
     .update({ current_week: cur.week + 1, week_started_on: today })
@@ -654,19 +670,18 @@ export async function prepareWeekPlan(
     .eq("user_id", userId);
   upd = cur.stored ? upd.eq("week_started_on", cur.stored) : upd.is("week_started_on", null);
   const { data: moved, error } = await upd.select("id");
-  if (error) return { ok: false, error: "Couldn't start the new week." };
-  if (!moved || !moved.length) return { ok: true, state: "not_ended" }; // someone else just did it
+  if (error) {
+    await dropMarker();
+    return { ok: false, error: "Couldn't start the new week." };
+  }
+  if (!moved || !moved.length) {
+    await dropMarker();
+    return { ok: true, state: "not_ended" }; // someone else just did it
+  }
 
   const week = cur.week + 1;
-  // A "building" marker so Train / Today show progress (not a second button)
-  // while the coach works. Removed when the run ends, however it ends.
-  const { data: marker } = await supabase
-    .from("progression_proposals")
-    .insert({ user_id: userId, program_id: program.id, week_start: cur.startedOn, plan_week_start: today, status: "building", summary: "Building…" })
-    .select("id")
-    .single();
   const r = await runWeeklyReview(supabase, userId, { reviewFrom: cur.startedOn, deadline: opts.deadline });
-  if (marker?.id) await supabase.from("progression_proposals").delete().eq("id", marker.id as string).eq("user_id", userId);
+  await dropMarker();
   if (!r.ok) {
     if (r.empty || r.limited) {
       // Remember that this week has no plan to build (no retry loop).
@@ -680,6 +695,16 @@ export async function prepareWeekPlan(
       });
       return { ok: true, state: r.limited ? "limited" : "nothing_logged", week };
     }
+    // Remember the failure (and which week to review) so Train / Today offer
+    // "Try again" and the cron retries once.
+    await supabase.from("progression_proposals").insert({
+      user_id: userId,
+      program_id: program.id,
+      week_start: cur.startedOn,
+      plan_week_start: today,
+      status: "failed",
+      summary: r.error.slice(0, 300),
+    });
     return { ok: false, error: r.error };
   }
   if (opts.notify !== false) await notifyPlanReady(userId, zoneOf(tz), week, r.proposalId, r.changes);
@@ -722,6 +747,7 @@ export async function notifyPlanReady(userId: string, zone: string, week: number
 export type PlanState = {
   pending: { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[] } | null;
   building: boolean; // the coach is working on it right now
+  failed: boolean; // the automatic build failed and nothing replaced it
   any: boolean; // the week has a plan row of any kind (decided, empty, limited…)
 };
 
@@ -739,8 +765,9 @@ export async function getPlanState(supabase: Supa, userId: string, programId: st
   const building = list.some((r) => r.status === "building" && fresh(r.created_at));
   const pend = list.find((r) => r.status === "pending");
   // A stale "building" row (the run died) doesn't count as a plan.
-  const any = list.some((r) => r.status !== "building");
-  if (!pend) return { pending: null, building, any };
+  const any = list.some((r) => r.status !== "building" && r.status !== "failed");
+  const failed = !building && !any && list.some((r) => r.status === "failed");
+  if (!pend) return { pending: null, building, any, failed };
   const [{ data: items }, { data: days }] = await Promise.all([
     supabase.from("proposal_items").select("id, field").eq("user_id", userId).eq("proposal_id", pend.id as string),
     supabase.from("proposal_days").select("id, label, edits").eq("user_id", userId).eq("proposal_id", pend.id as string),
@@ -761,5 +788,69 @@ export async function getPlanState(supabase: Supa, userId: string, programId: st
     },
     building,
     any,
+    failed: false,
   };
+}
+
+// The cron's second chance: this week's automatic build failed once (at least
+// 20 min ago) and nothing replaced it → try once more. A second failure stays
+// for the user's "Try again".
+export async function retryFailedPlan(supabase: Supa, userId: string, deadline: number): Promise<"none" | "planned" | "failed"> {
+  const tz = await getUserTz(supabase, userId);
+  const status = await getWeekStatus(supabase, userId, tz);
+  if (!status || status.weekEnded) return "none";
+  const { data: rows } = await supabase
+    .from("progression_proposals")
+    .select("status, created_at, week_start")
+    .eq("user_id", userId)
+    .eq("program_id", status.program.id)
+    .eq("plan_week_start", status.weekStartedOn);
+  const list = rows ?? [];
+  const failed = list.filter((r) => r.status === "failed");
+  if (failed.length !== 1 || list.some((r) => r.status !== "failed")) return "none";
+  if (Date.now() - Date.parse(String(failed[0].created_at)) < 20 * 60_000) return "none";
+  const from = await previousWeekStart(supabase, userId, status.program.id, status.weekStartedOn);
+  const r = await runWeeklyReview(supabase, userId, { reviewFrom: from, deadline });
+  if (r.ok) {
+    await notifyPlanReady(userId, zoneOf(tz), status.week, r.proposalId, r.changes);
+    return "planned";
+  }
+  await supabase.from("progression_proposals").insert({
+    user_id: userId,
+    program_id: status.program.id,
+    week_start: from,
+    plan_week_start: status.weekStartedOn,
+    status: "failed",
+    summary: r.error.slice(0, 300),
+  });
+  return "failed";
+}
+
+// Which week to review when building a plan for the current week by hand
+// ("Get my plan", "Try again", "Rebuild"): the week the last plan attempt
+// reviewed, else the latest earlier week with skips, else 7 days back.
+export async function previousWeekStart(supabase: Supa, userId: string, programId: string, current: string): Promise<string> {
+  const { data: prev } = await supabase
+    .from("progression_proposals")
+    .select("week_start")
+    .eq("user_id", userId)
+    .eq("program_id", programId)
+    .eq("plan_week_start", current)
+    .not("week_start", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const ws = (prev?.week_start as string | null) ?? null;
+  if (ws && ws < current) return ws;
+  const { data: skip } = await supabase
+    .from("day_skips")
+    .select("week_started_on")
+    .eq("user_id", userId)
+    .eq("program_id", programId)
+    .lt("week_started_on", current)
+    .gte("week_started_on", addDays(current, -13))
+    .order("week_started_on", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return (skip?.week_started_on as string | null) ?? addDays(current, -7);
 }

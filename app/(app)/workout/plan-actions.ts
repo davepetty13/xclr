@@ -7,7 +7,7 @@ import { deadlineAfter } from "@/lib/ai-call";
 import { getActiveProgram } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
 import { addDays, todayLocal } from "@/lib/time";
-import { loadWeek, prepareWeekPlan, runWeeklyReview } from "@/lib/weekly-plan";
+import { loadWeek, prepareWeekPlan, previousWeekStart, runWeeklyReview } from "@/lib/weekly-plan";
 import { AVOID_VALUES } from "@/lib/injury";
 
 type Result = { ok: true; state: string } | { ok: false; error: string };
@@ -38,9 +38,7 @@ export async function buildMyWeekPlan(): Promise<Result> {
   if (!program) return { ok: false, error: "No active program yet." };
   const tz = await getUserTz(supabase, user.id);
   const wk = await loadWeek(supabase, user.id, program.id, tz);
-  // The week before this one; if this week only just started, that's the
-  // whole of last week (a short week is covered too).
-  const from = addDays(wk.startedOn, -7);
+  const from = await previousWeekStart(supabase, user.id, program.id, wk.startedOn);
   const r = await runWeeklyReview(supabase, user.id, {
     reviewFrom: from,
     deadline: deadlineAfter(AI_BUDGET_SECONDS.review),
