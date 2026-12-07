@@ -318,8 +318,15 @@ export async function applyProposal(
       .maybeSingle();
     const planWeek = (prop.plan_week_start as string | null) ?? null;
     const sameWeek = !!planWeek && progRow?.week_started_on === planWeek;
+    // Only days of this proposal's own program (never a row pointing elsewhere).
+    const { data: ownDays } = await supabase
+      .from("program_days")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("program_id", prop.program_id as string);
+    const ownDayIds = new Set((ownDays ?? []).map((x) => x.id as string));
     for (const d of dayRows ?? []) {
-      if (!wantedDays.has(d.id as string)) continue;
+      if (!wantedDays.has(d.id as string) || !ownDayIds.has(d.program_day_id as string)) continue;
       if (!sameWeek) {
         staleItems++;
         continue;

@@ -37,6 +37,7 @@ export function WeekPlanCard({
       try {
         const r = await fn();
         if (!r.ok) setError(r.error ?? "Something went wrong.");
+        else if (r.state === "approved") setNote("Approved — your plan for this week is set.");
         else if (r.state === "nothing_logged") setNote("Nothing was logged last week, so this week starts with your usual plan.");
         else if (r.state === "limited") setNote("Your coach limit is used up this month, so this week starts with your usual plan.");
       } catch {
@@ -61,12 +62,17 @@ export function WeekPlanCard({
     return () => clearInterval(t);
   }, [mode, router]);
 
-  if (note) return <p className="glass px-4 py-3 text-[13px] text-muted">{note}</p>;
+  if (note)
+    return (
+      <p role="status" className="glass px-4 py-3 text-[13px] text-ink">
+        {note}
+      </p>
+    );
 
   const shell = "coach-card px-4 pb-3.5 pt-4";
   const kicker = <p className="coach-label text-[11px] font-bold tracking-[0.14em]">YOUR COACH · NEW WEEK</p>;
   const errorLine = error ? (
-    <p role="alert" className="coach-error mt-2 text-xs font-semibold">
+    <p className="coach-error mt-2 text-xs font-semibold">
       {error}
     </p>
   ) : null;
@@ -102,7 +108,7 @@ export function WeekPlanCard({
               onClick={() =>
                 run(async () => {
                   const r = await applyProposal(plan.id, plan.itemIds, false, plan.dayIds);
-                  return r.ok ? { ok: true } : { ok: false, error: r.error };
+                  return r.ok ? { ok: true, state: "approved" } : { ok: false, error: r.error };
                 })
               }
               className="btn-ghost-on-dark text-sm"

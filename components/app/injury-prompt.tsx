@@ -29,6 +29,7 @@ export function InjuryPrompt({
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const toggle = (a: Avoid) => setAvoid((cur) => (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]));
   const save = () =>
@@ -37,13 +38,21 @@ export function InjuryPrompt({
       try {
         const r = await saveInjury({ label, note, until, avoid, consent });
         if (r.ok) {
-          onDone(true);
+          setSavedMsg(`Saved. Every plan leaves this out until ${new Date(`${until}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}.`);
+          setTimeout(() => onDone(true), 2500);
           router.refresh();
         } else setError(r.error);
       } catch {
         setError("That didn't go through. Check your connection and try again.");
       }
     });
+
+  if (savedMsg)
+    return (
+      <p role="status" className="rounded-card bg-green-soft px-4 py-3 text-[13px] font-semibold text-ink">
+        {savedMsg}
+      </p>
+    );
 
   return (
     <section aria-label="Keep this injury in your plan" className="glass flex flex-col gap-3 px-4 py-4">
@@ -84,7 +93,7 @@ export function InjuryPrompt({
         </label>
       ) : null}
       <div className="flex flex-col gap-2">
-        <button type="button" disabled={pending} onClick={save} className="btn-primary w-full text-sm">
+        <button type="button" disabled={pending || (!hasConsent && !consent) || !label.trim()} onClick={save} className="btn-primary w-full text-sm">
           {pending ? "Saving…" : "Save & keep it in my plan"}
         </button>
         <button type="button" disabled={pending} onClick={() => onDone(false)} className="btn-secondary w-full text-sm">

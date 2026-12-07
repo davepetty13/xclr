@@ -56,6 +56,9 @@ export async function updateInjury(id: string, change: { healed?: boolean; until
   const { supabase, user } = await me();
   if (!user) return { ok: false, error: "You're signed out." };
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "That injury is gone." };
+  // Health info: edits need consent on, like every other health write.
+  const { data: prof } = await supabase.from("profiles").select("health_data_consent_at").eq("id", user.id).maybeSingle();
+  if (!prof?.health_data_consent_at) return { ok: false, error: "Turn on health notes in Profile first." };
   const tz = await getUserTz(supabase, user.id);
   const today = todayLocal(tz);
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };

@@ -2,7 +2,9 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 // Service-role Supabase client. BYPASSES RLS — server-only, used ONLY by:
-//   - the crons (app/api/cron/photo-cleanup, app/api/cron/notify)
+//   - the crons (app/api/cron/photo-cleanup, app/api/cron/notify,
+//     app/api/cron/weekly-plan)
+//   - "Your Week N plan is ready" bell + push (lib/weekly-plan.ts notifyPlanReady)
 //   - the health sync endpoint (app/api/health/sync), after it has matched
 //     the sync-link token to exactly one user
 //   - saving a push subscription (one device endpoint can only belong to one

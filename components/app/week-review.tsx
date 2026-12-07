@@ -112,6 +112,7 @@ const pretty = (iso: string) =>
 function InjuryBanner({ inj, today }: { inj: ReviewInjury; today: string }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
+  const [newUntil, setNewUntil] = useState(inj.until);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const go = async (change: { healed?: boolean; until?: string }) => {
@@ -139,24 +140,29 @@ function InjuryBanner({ inj, today }: { inj: ReviewInjury; today: string }) {
         Until <strong>{pretty(inj.until)}</strong>. Every plan follows this until then, then your coach eases things back in.
       </p>
       {editing ? (
-        <label className="mt-1 flex flex-col gap-1 text-xs font-semibold text-muted">
-          New end date
-          <select
-            defaultValue={inj.until}
-            disabled={busy}
-            onChange={(e) => void go({ until: e.target.value })}
-            className="field text-sm font-normal"
-          >
-            {untilOptions(today, inj.until).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mt-1 flex flex-col gap-2">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+            New end date
+            <select value={newUntil} disabled={busy} onChange={(e) => setNewUntil(e.target.value)} className="field text-sm font-normal">
+              {untilOptions(today, inj.until).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={busy} onClick={() => setEditing(false)} className="btn-secondary px-3 text-[13px]">
+              Cancel
+            </button>
+            <button type="button" disabled={busy} onClick={() => void go({ until: newUntil })} className="btn-primary px-3 text-[13px]">
+              {busy ? "Saving…" : "Save date"}
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="flex gap-4">
-          <button type="button" disabled={busy} onClick={() => setEditing(true)} className="min-h-[44px] text-[13px] font-bold text-ember-text underline">
+          <button type="button" aria-expanded={editing} disabled={busy} onClick={() => setEditing(true)} className="min-h-[44px] text-[13px] font-bold text-ember-text underline">
             Change date
           </button>
           <button type="button" disabled={busy} onClick={() => void go({ healed: true })} className="min-h-[44px] text-[13px] font-bold text-ember-text underline">
@@ -182,7 +188,7 @@ function Recap({ recap }: { recap: PlanRecap }) {
   if (recap.watch) lines.push(`${recap.watch} Watch workout${recap.watch === 1 ? "" : "s"}`);
   return (
     <section aria-label="What your coach looked at" className="glass flex flex-col gap-1.5 px-4 py-3.5">
-      <h3 className="text-xs font-bold tracking-[0.06em] text-muted">WHAT I LOOKED AT FROM LAST WEEK</h3>
+      <h3 className="text-xs font-bold tracking-[0.06em] text-muted">WHAT YOUR COACH LOOKED AT FROM LAST WEEK</h3>
       <ul className="flex flex-col gap-1 text-sm text-ink">
         {lines.map((l) => (
           <li key={l}>• {l}</li>
@@ -228,15 +234,15 @@ export function WeekReview({
   today: string;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | "save" | "keep" | "rebuild" | "review">(null);
   const [error, setError] = useState<string | null>(null);
   // Every change starts ticked; untick any you don't want.
   const [off, setOff] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [saved, setSaved] = useState<number | null>(null);
 
-  async function run(fn: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) {
-    setBusy(true);
+  async function run(which: "save" | "keep" | "rebuild" | "review", fn: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) {
+    setBusy(which);
     setError(null);
     let r: { ok: boolean; error?: string };
     try {
@@ -245,7 +251,7 @@ export function WeekReview({
       console.error("[week review] action failed", err);
       r = { ok: false, error: "That took too long or the connection dropped. Try again." };
     }
-    setBusy(false);
+    setBusy(null);
     if (r.ok) {
       onOk?.();
       router.refresh();
@@ -295,11 +301,11 @@ export function WeekReview({
             </p>
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void run(() => generateWeeklyReview())}
+              disabled={!!busy}
+              onClick={() => void run("review", () => generateWeeklyReview())}
               className="btn-secondary w-full text-sm"
             >
-              {busy ? "Reviewing your week…" : "Review this week so far"}
+              {busy === "review" ? "Reviewing your week…" : "Review this week so far"}
             </button>
             {error ? (
               <p role="alert" className={errorCls}>
@@ -316,8 +322,8 @@ export function WeekReview({
   const itemIds = proposal.items.filter((it) => !off[it.id]).map((it) => it.id);
   const total = proposal.days.length + proposal.items.length;
   const chosen = dayIds.length + itemIds.length;
-  const save = (items: string[], days: string[]) =>
-    void run(() => applyProposal(proposal.id, items, false, days), () => setSaved(items.length + days.length));
+  const save = (items: string[], days: string[], which: "save" | "keep" = "save") =>
+    void run(which, () => applyProposal(proposal.id, items, false, days), () => setSaved(items.length + days.length));
   const set = (id: string, on: boolean) => setOff((o) => ({ ...o, [id]: !on }));
 
   return (
@@ -338,7 +344,7 @@ export function WeekReview({
       {total === 0 ? (
         <section className="glass flex flex-col gap-3 px-4 py-3.5">
           <p className="text-sm font-medium text-ink">Nothing to change this week. Keep doing what you&apos;re doing.</p>
-          <button type="button" disabled={busy} onClick={() => save([], [])} className="btn-primary w-full text-sm">
+          <button type="button" disabled={!!busy} onClick={() => save([], [])} className="btn-primary w-full text-sm">
             {busy ? "Saving…" : "Got it"}
           </button>
         </section>
@@ -422,20 +428,22 @@ export function WeekReview({
 
       {total > 0 ? (
         <div className="flex flex-col gap-2">
-          <button type="button" disabled={busy} onClick={() => save(itemIds, dayIds)} className="btn-primary tnum w-full text-sm">
-            {busy ? "Saving…" : chosen ? `Approve ${chosen} change${chosen === 1 ? "" : "s"}` : "Keep everything as is"}
-          </button>
-          <button type="button" disabled={busy} onClick={() => save([], [])} className="btn-secondary w-full text-sm">
-            Keep last week&apos;s plan
+          {chosen ? (
+            <button type="button" disabled={!!busy} onClick={() => save(itemIds, dayIds)} className="btn-primary tnum w-full text-sm">
+              {busy === "save" ? "Saving…" : `Approve ${chosen} change${chosen === 1 ? "" : "s"}`}
+            </button>
+          ) : null}
+          <button type="button" disabled={!!busy} onClick={() => save([], [], "keep")} className={`${chosen ? "btn-secondary" : "btn-primary"} w-full text-sm`}>
+            {busy === "keep" ? "Saving…" : "Keep last week's plan"}
           </button>
           {proposal.planWeek ? (
             <button
               type="button"
-              disabled={busy}
-              onClick={() => void run(() => buildMyWeekPlan())}
+              disabled={!!busy}
+              onClick={() => void run("rebuild", () => buildMyWeekPlan())}
               className="min-h-[44px] text-center text-xs font-bold text-ink underline"
             >
-              {busy ? "Your coach is rebuilding the plan…" : "Something changed (new injury, busy week)? Rebuild this plan"}
+              {busy === "rebuild" ? "Your coach is rebuilding the plan… (about a minute)" : "Something changed (new injury, busy week)? Rebuild this plan"}
             </button>
           ) : null}
           <p className="text-center text-xs font-medium text-muted">

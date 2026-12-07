@@ -3,6 +3,9 @@
 //   - Train / Today when a week has ended (user session), and
 //   - the weekly-plan cron (service role, every query scoped by user_id).
 // The coach PROPOSES; nothing applies until the user approves (applyProposal).
+//
+// ⚠ The cron passes the SERVICE ROLE client here (RLS does not apply). Every
+// query in this file MUST stay filtered by user_id — keep it that way.
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
