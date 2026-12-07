@@ -150,6 +150,70 @@ body {
     box-shadow: inset 3px 0 0 var(--ember);
   }
 
+  /* The weekly coach plan card (Today / Train): the one dark surface, so a
+     new plan is impossible to miss. Not a number band. */
+  .coach-card {
+    position: relative;
+    overflow: hidden;
+    color: #f4f1ea;
+    border-radius: var(--radius-band);
+    background: radial-gradient(130% 150% at 0% 0%, #2b3a31 0, #1a2720 45%, #101712 100%);
+    box-shadow: inset 3px 0 0 var(--ember), 0 24px 44px -24px rgba(16, 23, 18, 0.6);
+  }
+  .coach-card::before {
+    content: "";
+    position: absolute;
+    right: -70px;
+    bottom: -110px;
+    width: 260px;
+    height: 220px;
+    background: radial-gradient(closest-side, rgba(224, 96, 58, 0.38), transparent);
+    pointer-events: none;
+  }
+  .coach-card > * {
+    position: relative;
+  }
+  .coach-card .coach-label {
+    color: #a9b4ac;
+  }
+  .coach-card .coach-sub {
+    color: #d5dbd6;
+  }
+  .coach-card .coach-chip {
+    background: rgba(244, 241, 234, 0.12);
+    border-radius: var(--radius-mark);
+  }
+  .coach-card .coach-error {
+    color: #f6a98f;
+  }
+  .btn-on-dark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 18px;
+    border-radius: var(--radius-control);
+    background: #ffffff;
+    color: var(--ink);
+    font-weight: 700;
+    box-shadow: inset 3px 0 0 var(--ember);
+  }
+  .btn-ghost-on-dark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 14px;
+    border-radius: var(--radius-control);
+    border: 1px solid rgba(244, 241, 234, 0.3);
+    color: #f4f1ea;
+    font-weight: 700;
+  }
+  .btn-on-dark:disabled,
+  .btn-ghost-on-dark:disabled {
+    opacity: 0.55;
+  }
+
   /* Solid surfaces for anything floating: sheets, pop-ups, menus, toasts, nav. */
   .pop {
     background: var(--card);

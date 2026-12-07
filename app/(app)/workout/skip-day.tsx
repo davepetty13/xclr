@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { skipDay, undoSkip } from "./actions";
+import { InjuryPrompt } from "@/components/app/injury-prompt";
+import { guessInjury, looksLikeInjury } from "@/lib/injury";
 
 // "Skip this day" with an optional reason. The weekly review reads skips and
 // reasons; nothing in the program changes here. Undo puts the day back.
@@ -11,17 +13,23 @@ export function SkipDay({
   dayName,
   skipId,
   skipNote,
+  today,
+  hasConsent,
 }: {
   dayId: string;
   dayName: string;
   skipId: string | null;
   skipNote: string | null;
+  today: string;
+  hasConsent: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // After a skip whose reason sounds like an injury: offer to keep it in the plan.
+  const [injuryNote, setInjuryNote] = useState<string | null>(null);
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>) {
     setBusy(true);
@@ -45,6 +53,18 @@ export function SkipDay({
       {error}
     </p>
   ) : null;
+
+  if (injuryNote) {
+    return (
+      <InjuryPrompt
+        note={injuryNote}
+        today={today}
+        initial={guessInjury(injuryNote, today)}
+        hasConsent={hasConsent}
+        onDone={() => setInjuryNote(null)}
+      />
+    );
+  }
 
   if (skipId) {
     return (
@@ -113,7 +133,14 @@ export function SkipDay({
         <button
           type="button"
           disabled={busy}
-          onClick={() => void run(() => skipDay(dayId, note))}
+          onClick={() => {
+            const n = note.trim();
+            void run(async () => {
+              const r = await skipDay(dayId, n);
+              if (r.ok && looksLikeInjury(n)) setInjuryNote(n);
+              return r;
+            });
+          }}
           className="btn-primary px-3 text-[13px]"
         >
           {busy ? "Skipping…" : "Skip day"}

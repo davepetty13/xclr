@@ -1,30 +1,16 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { generateJson } from "@/lib/ai-json";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
 import { getActiveProgram, getWeekStatus } from "@/lib/programs";
-import { getUserTz, goalsLine } from "@/lib/goal-change";
-import { EVERYDAY_ACTIVITY, EVERYDAY_VALUES } from "@/lib/onboarding-options";
-import { addDays, localDate, localDayStartISO, noonOnLocalDateISO, todayLocal, type TzLike } from "@/lib/time";
+import { getUserTz } from "@/lib/goal-change";
+import { addDays, noonOnLocalDateISO, todayLocal, type TzLike } from "@/lib/time";
 import { resolveExerciseIds } from "@/lib/exercises";
-import { ACTIVITY_DAYS_BACK, cleanName, describeDayEdit, parseDayEdits } from "@/lib/day-edits";
+import { ACTIVITY_DAYS_BACK, cleanName, parseDayEdits } from "@/lib/day-edits";
 import { asCategory, guessCategory } from "@/lib/home-swaps";
-import type { LoadType } from "@/lib/program-schema";
-import {
-  PROPOSAL_JSON_SCHEMA,
-  validateProposal,
-  coerceFieldValue,
-  type ProposalField,
-} from "@/lib/proposal-schema";
-import {
-  REVIEW_SYSTEM_PROMPT,
-  buildReviewUserMessage,
-  type ReviewContext,
-  type ReviewExercise,
-} from "@/lib/review-prompt";
-import { healthAverages, readShareWithCoach } from "@/lib/health";
+import { coerceFieldValue, type ProposalField } from "@/lib/proposal-schema";
+import { currentValue, loadWeek, runWeeklyReview } from "@/lib/weekly-plan";
 
 export type SimpleResult = { ok: true } | { ok: false; error: string };
 
@@ -44,24 +30,6 @@ export type NewWeekResult =
   | { ok: false; error: string };
 
 type Supa = ReturnType<typeof createClient>;
-
-// The active program's week fields, scoped to the caller.
-async function loadWeek(supabase: Supa, userId: string, programId: string, tz: TzLike) {
-  const { data } = await supabase
-    .from("programs")
-    .select("current_week, week_started_on, week_start, created_at")
-    .eq("id", programId)
-    .eq("user_id", userId)
-    .maybeSingle();
-  // Same fallback chain as getWeekStatus, so skips and reviews agree on the week.
-  return {
-    week: Number(data?.current_week) || 1,
-    startedOn:
-      (data?.week_started_on as string | null) ??
-      (data?.week_start as string | null) ??
-      (data?.created_at ? localDate(tz, new Date(data.created_at as string)) : todayLocal(tz)),
-  };
-}
 
 // Begin the next training week (local today). Repeat keeps the week number;
 // fresh moves to N+1. Unfinished days simply stay unlogged (history shows them
@@ -244,401 +212,19 @@ export async function generateWeeklyReview(reviewFrom?: string): Promise<SimpleR
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "You're signed out." };
-
-  const program = await getActiveProgram(supabase, user.id);
-  if (!program) return { ok: false, error: "No active program to review." };
-  const tz = await getUserTz(supabase, user.id);
-  const wk = await loadWeek(supabase, user.id, program.id, tz);
-
-  let fromDate = wk.startedOn;
-  let toISO: string | null = null; // null = up to now
-  let toDate: string | null = null;
-  if (
-    typeof reviewFrom === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(reviewFrom) &&
-    reviewFrom < wk.startedOn &&
-    reviewFrom >= addDays(wk.startedOn, -42)
-  ) {
-    fromDate = reviewFrom;
-    toDate = wk.startedOn;
-    toISO = localDayStartISO(wk.startedOn, tz);
-  }
-  const fromISO = localDayStartISO(fromDate, tz);
-
-  const { data: days } = await supabase
-    .from("program_days")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("program_id", program.id);
-  const dayIds = (days ?? []).map((d) => d.id as string);
-  if (!dayIds.length) return { ok: false, error: "Your program has no days." };
-
-  const { data: progEx } = await supabase
-    .from("program_exercises")
-    .select(
-      "id, program_day_id, exercise_id, prescribed_sets, rep_scheme, rep_high, target_rpe_high, suggested_load_value, suggested_load_type, coach_note"
-    )
-    .eq("user_id", user.id)
-    .in("program_day_id", dayIds);
-  if (!progEx || !progEx.length)
-    return { ok: false, error: "Your program has no exercises." };
-
-  const { data: exRows } = await supabase
-    .from("exercises")
-    .select("id, name")
-    .eq("user_id", user.id);
-  const nameById = new Map<string, string>();
-  for (const e of exRows ?? []) nameById.set(e.id as string, e.name as string);
-
-  // The week's sessions (and their notes), then their sets.
-  let sessQ = supabase
-    .from("workout_sessions")
-    .select("id, my_note, at_home")
-    .eq("user_id", user.id)
-    .gte("performed_at", fromISO);
-  if (toISO) sessQ = sessQ.lt("performed_at", toISO);
-  const { data: sessRows } = await sessQ;
-  const sessionIds = (sessRows ?? []).map((r) => r.id as string);
-  // Sessions logged with "At home today" on: their sets are listed apart.
-  const homeSessionIds = new Set((sessRows ?? []).filter((r) => r.at_home === true).map((r) => r.id as string));
-
-  // Days skipped in the reviewed week (+ the user's reasons) — the coach weighs these.
-  const { data: dayLabels } = await supabase
-    .from("program_days")
-    .select("id, day_index, label")
-    .eq("user_id", user.id)
-    .eq("program_id", program.id);
-  const labelById = new Map<string, string>();
-  for (const d of dayLabels ?? [])
-    labelById.set(d.id as string, `Day ${d.day_index}${d.label ? ` (${d.label})` : ""}`);
-  const { data: skipRows } = await supabase
-    .from("day_skips")
-    .select("program_day_id, note")
-    .eq("user_id", user.id)
-    .eq("program_id", program.id)
-    .eq("week_started_on", fromDate);
-  const skipped = (skipRows ?? []).map((k) => ({
-    day: labelById.get(k.program_day_id as string) ?? "A training day",
-    note: ((k.note as string | null) ?? "").trim() || null,
-  }));
-
-  if (!sessionIds.length && !skipped.length)
-    return { ok: false, error: "No sessions logged this week yet. Log a workout first." };
-
-  // "This week only" day edits, days trained at home, and extra activities —
-  // the user's own changes, so the coach doesn't read them as missed work.
-  let homeQ = supabase
-    .from("at_home_days")
-    .select("local_date")
-    .eq("user_id", user.id)
-    .gte("local_date", fromDate);
-  if (toDate) homeQ = homeQ.lt("local_date", toDate);
-  let actQ = supabase
-    .from("workout_sessions")
-    .select("id, duration_min, effort, kcal")
-    .eq("user_id", user.id)
-    .eq("type", "activity")
-    .gte("performed_at", fromISO);
-  if (toISO) actQ = actQ.lt("performed_at", toISO);
-  const [{ data: editRows }, { data: homeRows }, { data: actRows }] = await Promise.all([
-    supabase
-      .from("day_edits")
-      .select("program_day_id, edits")
-      .eq("user_id", user.id)
-      .eq("program_id", program.id)
-      .eq("week_started_on", fromDate),
-    homeQ,
-    actQ,
-  ]);
-  const edited = (editRows ?? [])
-    .map((row) => {
-      const dayId = row.program_day_id as string;
-      const plan = progEx
-        .filter((pe) => pe.program_day_id === dayId)
-        .map((pe) => ({
-          id: pe.id as string,
-          exercise_id: pe.exercise_id as string,
-          name: nameById.get(pe.exercise_id as string) ?? "Exercise",
-          prescribed_sets: pe.prescribed_sets as number | null,
-          rep_scheme: pe.rep_scheme as string | null,
-          suggested_load_value: pe.suggested_load_value == null ? null : Number(pe.suggested_load_value),
-          suggested_load_type: (pe.suggested_load_type as LoadType | null) ?? null,
-        }));
-      return {
-        day: labelById.get(dayId) ?? "A training day",
-        changes: describeDayEdit(parseDayEdits(row.edits), plan),
-      };
-    })
-    .filter((e) => e.changes.length > 0);
-
-  const { data: setLogs } = await supabase
-    .from("set_logs")
-    .select("session_id, exercise_id, actual_load_value, actual_load_type, actual_reps, actual_rpe")
-    .eq("user_id", user.id)
-    .in("session_id", sessionIds);
-  const actualsByEx = new Map<
-    string,
-    { load_value: number | null; reps: number | null; rpe: number | null }[]
-  >();
-  for (const s of setLogs ?? []) {
-    if (homeSessionIds.has(s.session_id as string)) continue; // home sets are listed apart
-    const key = s.exercise_id as string;
-    const list = actualsByEx.get(key) ?? [];
-    list.push({
-      load_value: s.actual_load_value as number | null,
-      reps: s.actual_reps as number | null,
-      rpe: s.actual_rpe as number | null,
-    });
-    actualsByEx.set(key, list);
-  }
-
-  const refToProgExId = new Map<number, string>();
-  const exercises: ReviewExercise[] = progEx.map((pe, i) => {
-    refToProgExId.set(i, pe.id as string);
-    return {
-      ref: i,
-      name: nameById.get(pe.exercise_id as string) ?? "Exercise",
-      prescribed_sets: pe.prescribed_sets as number | null,
-      rep_scheme: pe.rep_scheme as string | null,
-      rep_high: pe.rep_high as number | null,
-      target_rpe_high: pe.target_rpe_high as number | null,
-      suggested_load_value: pe.suggested_load_value as number | null,
-      suggested_load_type: pe.suggested_load_type as string | null,
-      coach_note: pe.coach_note as string | null,
-      actuals: actualsByEx.get(pe.exercise_id as string) ?? [],
-    };
-  });
-
-  // Extra activities (Badminton 60 min…): name from their one set row.
-  const activityIds = new Set((actRows ?? []).map((a) => a.id as string));
-  const activityName = new Map<string, string>();
-  for (const s of setLogs ?? [])
-    if (activityIds.has(s.session_id as string))
-      activityName.set(s.session_id as string, nameById.get(s.exercise_id as string) ?? "Activity");
-  const activities = (actRows ?? []).map((a) => ({
-    name: activityName.get(a.id as string) ?? "Activity",
-    minutes: (a.duration_min as number | null) ?? null,
-    effort: (a.effort as string | null) ?? null,
-    kcal: (a.kcal as number | null) ?? null,
-  }));
-
-  // Sets logged on exercises outside the program (home swaps, this-week
-  // swaps), so that work isn't invisible to the coach.
-  const planExIds = new Set(progEx.map((pe) => pe.exercise_id as string));
-  const otherByEx = new Map<string, { load_value: number | null; load_type: string | null; reps: number | null; rpe: number | null }[]>();
-  const homeByEx = new Map<string, { load_value: number | null; load_type: string | null; reps: number | null; rpe: number | null }[]>();
-  for (const s of setLogs ?? []) {
-    const exId = s.exercise_id as string;
-    if (activityIds.has(s.session_id as string)) continue;
-    if (homeSessionIds.has(s.session_id as string)) {
-      const list = homeByEx.get(exId) ?? [];
-      list.push({
-        load_value: s.actual_load_value as number | null,
-        load_type: (s.actual_load_type as string | null) ?? null,
-        reps: s.actual_reps as number | null,
-        rpe: s.actual_rpe as number | null,
-      });
-      homeByEx.set(exId, list);
-      continue;
-    }
-    if (planExIds.has(exId)) continue;
-    const list = otherByEx.get(exId) ?? [];
-    list.push({
-      load_value: s.actual_load_value as number | null,
-      load_type: (s.actual_load_type as string | null) ?? null,
-      reps: s.actual_reps as number | null,
-      rpe: s.actual_rpe as number | null,
-    });
-    otherByEx.set(exId, list);
-  }
-  const otherLogged = Array.from(otherByEx.entries()).map(([exId, actuals]) => ({
-    name: nameById.get(exId) ?? "Exercise",
-    actuals,
-  }));
-  const homeSessions = Array.from(homeByEx.entries()).map(([exId, actuals]) => ({
-    name: nameById.get(exId) ?? "Exercise",
-    actuals,
-  }));
-
-  const notes = (sessRows ?? [])
-    .map((n) => (n.my_note as string | null)?.trim())
-    .filter((n): n is string => !!n);
-
-  let sleepQ = supabase
-    .from("sleep_logs")
-    .select("duration_min")
-    .eq("user_id", user.id)
-    .gte("slept_on", fromDate);
-  if (toDate) sleepQ = sleepQ.lt("slept_on", toDate);
-  const { data: sleepRows } = await sleepQ;
-  const sleepVals = (sleepRows ?? [])
-    .map((s) => Number(s.duration_min))
-    .filter((n) => Number.isFinite(n) && n > 0);
-  // Watch / phone data goes to the coach only with "Share with my coach" on.
-  // Resting heart rate is never sent.
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("display_name, health_sync_fields, primary_goal, goals, sports")
-    .eq("id", user.id)
-    .maybeSingle();
-  const shareHealth = readShareWithCoach(me?.health_sync_fields);
-  const activity = shareHealth ? await healthAverages(supabase, user.id, fromDate, toDate ?? null) : null;
-  const avgSleep = sleepVals.length
-    ? sleepVals.reduce((a, b) => a + b, 0) / sleepVals.length
-    : activity?.avg_sleep_min ?? null;
-  let watchWorkouts: { kind: string; minutes: number | null; kcal: number | null }[] = [];
-  if (shareHealth) {
-    let wq = supabase
-      .from("health_workouts")
-      .select("kind, minutes, kcal")
-      .eq("user_id", user.id)
-      .gte("started_at", fromISO)
-      .order("started_at", { ascending: true })
-      .limit(30);
-    if (toISO) wq = wq.lt("started_at", toISO);
-    const { data: wRows } = await wq;
-    watchWorkouts = (wRows ?? []).map((w) => ({
-      kind: String(w.kind ?? "Workout"),
-      minutes: w.minutes == null ? null : Number(w.minutes),
-      kcal: w.kcal == null ? null : Number(w.kcal),
-    }));
-  }
-
-  // The user's own "From now on" plan edits in the last 7 days.
-  const { data: editLog } = await supabase
-    .from("program_edit_log")
-    .select("summary")
-    .eq("user_id", user.id)
-    .eq("program_id", program.id)
-    .gte("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString())
-    .order("created_at", { ascending: true })
-    .limit(20);
-  const who = ((me?.display_name as string | null) ?? "").trim().split(/\s+/)[0] || "The user";
-
-  const { data: weightRows } = await supabase
-    .from("weights")
-    .select("kg, measured_on")
-    .eq("user_id", user.id)
-    .order("measured_on", { ascending: false })
-    .limit(8);
-  let weightTrend = "no recent weigh-ins";
-  if (weightRows && weightRows.length >= 2) {
-    const newest = Number(weightRows[0].kg);
-    const oldest = Number(weightRows[weightRows.length - 1].kg);
-    const diff = newest - oldest;
-    weightTrend = `${newest}kg now, ${diff >= 0 ? "+" : ""}${diff.toFixed(2)}kg over ${weightRows.length} readings`;
-  }
-
-  const everyday = (Array.isArray(me?.sports) ? (me?.sports as unknown[]) : [])
-    .filter((v): v is string => typeof v === "string" && EVERYDAY_VALUES.includes(v))
-    .map((v) => EVERYDAY_ACTIVITY.find((o) => o.value === v)?.label ?? v);
-  const ctx: ReviewContext = {
-    goals_line: goalsLine(me?.primary_goal, me?.goals),
-    everyday,
-    exercises,
-    notes,
-    skipped,
-    edited,
-    home_days: (homeRows ?? []).length,
-    home_sessions: homeSessions,
-    other_logged: otherLogged,
-    activities,
-    watch_workouts: watchWorkouts,
-    own_edits: { who, lines: (editLog ?? []).map((e) => String(e.summary ?? "")).filter(Boolean) },
-    avg_sleep_min: avgSleep,
-    weight_trend: weightTrend,
-    activity,
-  };
-
-  const r = await generateJson({
-    job: "review",
-    system: REVIEW_SYSTEM_PROMPT,
-    user: buildReviewUserMessage(ctx),
-    schema: PROPOSAL_JSON_SCHEMA,
-    toolName: "propose_changes",
-    maxTokens: 8000,
-    deadline,
-    effort: "medium",
-    track: { supabase, userId: user.id },
-  });
-  if (!r.ok) return { ok: false, error: r.error };
-  const parsed = validateProposal(r.data, exercises.length);
-  if (!parsed.ok) return { ok: false, error: parsed.error };
-  const proposal = parsed.proposal;
-
-  // Save the NEW proposal first. Old pending proposals are only removed once
-  // the new one (and all its items) saved — a failure never loses a review.
-  const { data: propRow, error: pErr } = await supabase
-    .from("progression_proposals")
-    .insert({
-      user_id: user.id,
-      program_id: program.id,
-      week_start: fromDate,
-      status: "pending",
-      summary: proposal.summary,
-    })
-    .select("id")
-    .single();
-  if (pErr || !propRow) return { ok: false, error: "Couldn't save the review." };
-  const newId = propRow.id as string;
-
-  const itemRows = proposal.items
-    .map((it) => {
-      const progExId = refToProgExId.get(it.ref);
-      if (!progExId) return null;
-      return {
-        user_id: user.id,
-        proposal_id: newId,
-        program_exercise_id: progExId,
-        // The exercise the row holds now: approving checks it still does.
-        exercise_id: (progEx[it.ref]?.exercise_id as string | undefined) ?? null,
-        field: it.field,
-        // The CURRENT value always comes from the program, never the model.
-        old_value: currentValue(progEx[it.ref] as Record<string, unknown> | undefined, it.field),
-        new_value: it.new_value,
-        rationale: it.rationale,
-      };
-    })
-    .filter((r): r is NonNullable<typeof r> => r !== null);
-  if (itemRows.length) {
-    const { error: itemErr } = await supabase
-      .from("proposal_items")
-      .insert(itemRows);
-    if (itemErr) {
-      await supabase
-        .from("progression_proposals")
-        .delete()
-        .eq("id", newId)
-        .eq("user_id", user.id);
-      return { ok: false, error: "Couldn't save the review items. Your earlier review is unchanged." };
-    }
-  }
-
-  await supabase
-    .from("progression_proposals")
-    .delete()
-    .eq("user_id", user.id)
-    .eq("program_id", program.id)
-    .eq("status", "pending")
-    .neq("id", newId);
-
-  return { ok: true };
+  const r = await runWeeklyReview(supabase, user.id, { reviewFrom, deadline });
+  return r.ok ? { ok: true } : { ok: false, error: r.error };
 }
 
 // Apply approved items to the program, mark the proposal decided. Items not in
 // approvedItemIds are kept as-is (no change). Nothing auto-applies.
 // startNextWeek is kept for call compatibility and ignored: starting a week is
 // always the user's separate Repeat / Fresh choice.
-function currentValue(row: Record<string, unknown> | undefined, field: string): string {
-  if (!row) return "";
-  const v = row[field];
-  return v == null ? "" : String(v);
-}
-
 export async function applyProposal(
   proposalId: string,
   approvedItemIds: string[],
-  startNextWeek = false
+  startNextWeek = false,
+  approvedDayIds: string[] = []
 ): Promise<SimpleResult> {
   const supabase = createClient();
   const {
@@ -654,7 +240,7 @@ export async function applyProposal(
     .eq("id", proposalId)
     .eq("user_id", user.id)
     .eq("status", "pending")
-    .select("status, program_id, week_start");
+    .select("status, program_id, week_start, plan_week_start");
   const prop = claimed?.[0];
   if (!prop) return { ok: false, error: "That review was already decided, or it's gone." };
 
@@ -715,6 +301,49 @@ export async function applyProposal(
       failedItems++;
     } else appliedItems++;
   }
+  // Coach-planned days → "this week only" day edits for the planned week. Only
+  // while that week is still the current one (a plan for an old week is stale).
+  const wantedDays = new Set(Array.isArray(approvedDayIds) ? approvedDayIds.filter((x) => typeof x === "string") : []);
+  if (wantedDays.size) {
+    const { data: dayRows } = await supabase
+      .from("proposal_days")
+      .select("id, program_day_id, label, edits")
+      .eq("user_id", user.id)
+      .eq("proposal_id", proposalId);
+    const { data: progRow } = await supabase
+      .from("programs")
+      .select("week_started_on")
+      .eq("id", prop.program_id as string)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    const planWeek = (prop.plan_week_start as string | null) ?? null;
+    const sameWeek = !!planWeek && progRow?.week_started_on === planWeek;
+    for (const d of dayRows ?? []) {
+      if (!wantedDays.has(d.id as string)) continue;
+      if (!sameWeek) {
+        staleItems++;
+        continue;
+      }
+      const { error: dErr } = await supabase.from("day_edits").upsert(
+        {
+          user_id: user.id,
+          program_id: prop.program_id as string,
+          program_day_id: d.program_day_id as string,
+          week_started_on: planWeek,
+          edits: parseDayEdits(d.edits),
+          label: (d.label as string | null) ?? null,
+          source: "coach",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,program_day_id,week_started_on" }
+      );
+      if (dErr) {
+        console.error(`[applyProposal] day ${d.id}: ${dErr.message}`);
+        failedItems++;
+      } else appliedItems++;
+    }
+  }
+
   if (failedItems) {
     // Leave it pending so the user can try again; say plainly what happened.
     await supabase.from("progression_proposals").update({ status: "pending" }).eq("id", proposalId).eq("user_id", user.id);

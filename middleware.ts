@@ -43,6 +43,7 @@ export async function middleware(request: NextRequest) {
     path.startsWith("/auth/") ||
     path === "/api/cron/photo-cleanup" ||
     path === "/api/cron/notify" ||
+    path === "/api/cron/weekly-plan" ||
     path === "/api/health/sync";
 
   if (!user && !isPublic) {

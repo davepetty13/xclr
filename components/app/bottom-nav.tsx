@@ -45,7 +45,7 @@ const TABS: { href: string; label: string; icon: ReactNode }[] = [
   },
 ];
 
-export function BottomNav() {
+export function BottomNav({ trainDot = false }: { trainDot?: boolean }) {
   const path = usePathname();
   return (
     <nav
@@ -65,7 +65,8 @@ export function BottomNav() {
               key={t.href}
               href={t.href}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-[44px] w-16 flex-col items-center gap-[3px] text-[11px] ${
+              aria-label={t.href === "/workout" && trainDot ? `${t.label}, new plan waiting` : undefined}
+              className={`relative flex min-h-[44px] w-16 flex-col items-center gap-[3px] text-[11px] ${
                 active ? "font-bold text-ink" : "font-semibold text-muted"
               }`}
             >
@@ -84,6 +85,9 @@ export function BottomNav() {
                 {t.icon}
               </svg>
               {t.label}
+              {t.href === "/workout" && trainDot ? (
+                <span aria-hidden="true" className="absolute right-4 top-0 h-2 w-2 rounded-full bg-ember" />
+              ) : null}
             </Link>
           );
         })}

@@ -1,0 +1,762 @@
+// Weekly coach plan (v3.17). One engine for the weekly review / plan, used by:
+//   - the "Get my coach's review" button (user session),
+//   - Train / Today when a week has ended (user session), and
+//   - the weekly-plan cron (service role, every query scoped by user_id).
+// The coach PROPOSES; nothing applies until the user approves (applyProposal).
+
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { generateJson } from "@/lib/ai-json";
+import { getActiveProgram, getWeekStatus } from "@/lib/programs";
+import { getUserTz, goalsLine } from "@/lib/goal-change";
+import { EVERYDAY_ACTIVITY, EVERYDAY_VALUES } from "@/lib/onboarding-options";
+import { addDays, localDate, localDayStartISO, todayLocal, zoneOf, type TzLike } from "@/lib/time";
+import { resolveExerciseIds } from "@/lib/exercises";
+import { cleanItem, describeDayEdit, parseDayEdits } from "@/lib/day-edits";
+import { guessCategory } from "@/lib/home-swaps";
+import type { LoadType } from "@/lib/program-schema";
+import { PROPOSAL_JSON_SCHEMA, validateProposal } from "@/lib/proposal-schema";
+import { REVIEW_SYSTEM_PROMPT, buildReviewUserMessage, type ReviewContext, type ReviewExercise } from "@/lib/review-prompt";
+import { healthAverages, readShareWithCoach } from "@/lib/health";
+import { inQuietHours, readPrefs } from "@/lib/notify-prefs";
+import { pushToUser } from "@/lib/push";
+
+type Supa = ReturnType<typeof createClient>;
+
+export type ReviewRunResult =
+  | { ok: true; proposalId: string; changes: number; summary: string }
+  | { ok: false; error: string; empty?: boolean; limited?: boolean };
+
+// What the coach looked at — built from real rows, never by the AI.
+export type PlanRecap = {
+  sessions: number;
+  planned: number;
+  avg_rpe: number | null;
+  notes: string[];
+  skipped: number;
+  watch: number;
+};
+
+export function buildRecap(r: { sessions: number; planned: number; rpes: number[]; notes: string[]; skipped: number; watch: number }): PlanRecap {
+  const seen = new Set<string>();
+  const notes: string[] = [];
+  for (const n of r.notes) {
+    const t = n.replace(/\s+/g, " ").trim().slice(0, 160);
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      notes.push(t);
+    }
+    if (notes.length >= 6) break;
+  }
+  return {
+    sessions: Math.max(0, r.sessions),
+    planned: r.planned,
+    avg_rpe: r.rpes.length ? Math.round((r.rpes.reduce((a, b) => a + b, 0) / r.rpes.length) * 10) / 10 : null,
+    notes,
+    skipped: r.skipped,
+    watch: r.watch,
+  };
+}
+
+export function readRecap(v: unknown): PlanRecap | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Record<string, unknown>;
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  return {
+    sessions: n(r.sessions),
+    planned: n(r.planned),
+    avg_rpe: typeof r.avg_rpe === "number" ? r.avg_rpe : null,
+    notes: Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === "string").slice(0, 6) : [],
+    skipped: n(r.skipped),
+    watch: n(r.watch),
+  };
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+export function currentValue(row: Record<string, unknown> | undefined, field: string): string {
+  if (!row) return "";
+  const v = row[field];
+  return v == null ? "" : String(v);
+}
+
+// The active program's week fields, scoped to the caller.
+export async function loadWeek(supabase: Supa, userId: string, programId: string, tz: TzLike) {
+  const { data } = await supabase
+    .from("programs")
+    .select("current_week, week_started_on, week_start, created_at")
+    .eq("id", programId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  // Same fallback chain as getWeekStatus, so skips and reviews agree on the week.
+  return {
+    week: Number(data?.current_week) || 1,
+    stored: (data?.week_started_on as string | null) ?? null,
+    startedOn:
+      (data?.week_started_on as string | null) ??
+      (data?.week_start as string | null) ??
+      (data?.created_at ? localDate(tz, new Date(data.created_at as string)) : todayLocal(tz)),
+  };
+}
+
+export const AVOID_LABEL: Record<string, string> = {
+  running: "No running",
+  leg_work: "No leg work",
+  jumping: "No jumping",
+  heavy_lifting: "Keep it light",
+  upper_body: "No upper body",
+};
+
+// Health info for the plan — only with health consent (as everywhere else).
+export async function loadHealthForPlan(supabase: Supa, userId: string, today: string) {
+  const empty = { conditions: [] as NonNullable<ReviewContext["conditions"]>, ended: [] as NonNullable<ReviewContext["ended_injuries"]> };
+  const { data: prof } = await supabase.from("profiles").select("health_data_consent_at").eq("id", userId).maybeSingle();
+  if (!prof?.health_data_consent_at) return empty;
+  const { data: rows } = await supabase
+    .from("medical_conditions")
+    .select("condition, notes, active, until, avoid")
+    .eq("user_id", userId)
+    .limit(30);
+  const twoWeeksAgo = addDays(today, -14);
+  for (const r of rows ?? []) {
+    const until = (r.until as string | null) ?? null;
+    const avoid = Array.isArray(r.avoid) ? (r.avoid as unknown[]).filter((x): x is string => typeof x === "string") : [];
+    if (until && until < today) {
+      if (until >= twoWeeksAgo) empty.ended.push({ condition: String(r.condition), ended: until });
+      continue;
+    }
+    if (r.active === false) continue;
+    empty.conditions.push({ condition: String(r.condition), notes: (r.notes as string | null) ?? null, until, avoid });
+  }
+  return empty;
+}
+
+export async function runWeeklyReview(
+  supabase: Supa,
+  userId: string,
+  opts: { reviewFrom?: string; deadline: number }
+): Promise<ReviewRunResult> {
+  const reviewFrom = opts.reviewFrom;
+  const deadline = opts.deadline;
+  const user = { id: userId };
+
+  const program = await getActiveProgram(supabase, user.id);
+  if (!program) return { ok: false, error: "No active program to review." };
+  const tz = await getUserTz(supabase, user.id);
+  const wk = await loadWeek(supabase, user.id, program.id, tz);
+
+  let fromDate = wk.startedOn;
+  let toISO: string | null = null; // null = up to now
+  let toDate: string | null = null;
+  if (
+    typeof reviewFrom === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(reviewFrom) &&
+    reviewFrom < wk.startedOn &&
+    reviewFrom >= addDays(wk.startedOn, -42)
+  ) {
+    fromDate = reviewFrom;
+    toDate = wk.startedOn;
+    toISO = localDayStartISO(wk.startedOn, tz);
+  }
+  const fromISO = localDayStartISO(fromDate, tz);
+
+  const { data: days } = await supabase
+    .from("program_days")
+    .select("id")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id);
+  const dayIds = (days ?? []).map((d) => d.id as string);
+  if (!dayIds.length) return { ok: false, error: "Your program has no days." };
+
+  const { data: progEx } = await supabase
+    .from("program_exercises")
+    .select(
+      "id, program_day_id, exercise_id, position, prescribed_sets, rep_scheme, rep_high, target_rpe_high, suggested_load_value, suggested_load_type, coach_note"
+    )
+    .eq("user_id", user.id)
+    .in("program_day_id", dayIds);
+  if (!progEx || !progEx.length)
+    return { ok: false, error: "Your program has no exercises." };
+
+  const { data: exRows } = await supabase
+    .from("exercises")
+    .select("id, name")
+    .eq("user_id", user.id);
+  const nameById = new Map<string, string>();
+  for (const e of exRows ?? []) nameById.set(e.id as string, e.name as string);
+
+  // The week's sessions (and their notes), then their sets.
+  let sessQ = supabase
+    .from("workout_sessions")
+    .select("id, my_note, at_home")
+    .eq("user_id", user.id)
+    .gte("performed_at", fromISO);
+  if (toISO) sessQ = sessQ.lt("performed_at", toISO);
+  const { data: sessRows } = await sessQ;
+  const sessionIds = (sessRows ?? []).map((r) => r.id as string);
+  // Sessions logged with "At home today" on: their sets are listed apart.
+  const homeSessionIds = new Set((sessRows ?? []).filter((r) => r.at_home === true).map((r) => r.id as string));
+
+  // Days skipped in the reviewed week (+ the user's reasons) — the coach weighs these.
+  const { data: dayLabels } = await supabase
+    .from("program_days")
+    .select("id, day_index, label, type")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id);
+  const labelById = new Map<string, string>();
+  for (const d of dayLabels ?? [])
+    labelById.set(d.id as string, `Day ${d.day_index}${d.label ? ` (${d.label})` : ""}`);
+  const { data: skipRows } = await supabase
+    .from("day_skips")
+    .select("program_day_id, note")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("week_started_on", fromDate);
+  const skipped = (skipRows ?? []).map((k) => ({
+    day: labelById.get(k.program_day_id as string) ?? "A training day",
+    note: ((k.note as string | null) ?? "").trim() || null,
+  }));
+
+  // Health info (consent-gated): ongoing conditions + short-term injuries.
+  const health = await loadHealthForPlan(supabase, user.id, todayLocal(tz));
+  if (!sessionIds.length && !skipped.length && !health.conditions.some((c) => c.until))
+    return { ok: false, error: "No sessions logged this week yet. Log a workout first.", empty: true };
+
+  // "This week only" day edits, days trained at home, and extra activities —
+  // the user's own changes, so the coach doesn't read them as missed work.
+  let homeQ = supabase
+    .from("at_home_days")
+    .select("local_date")
+    .eq("user_id", user.id)
+    .gte("local_date", fromDate);
+  if (toDate) homeQ = homeQ.lt("local_date", toDate);
+  let actQ = supabase
+    .from("workout_sessions")
+    .select("id, duration_min, effort, kcal")
+    .eq("user_id", user.id)
+    .eq("type", "activity")
+    .gte("performed_at", fromISO);
+  if (toISO) actQ = actQ.lt("performed_at", toISO);
+  const [{ data: editRows }, { data: homeRows }, { data: actRows }] = await Promise.all([
+    supabase
+      .from("day_edits")
+      .select("program_day_id, edits")
+      .eq("user_id", user.id)
+      .eq("program_id", program.id)
+      .eq("week_started_on", fromDate),
+    homeQ,
+    actQ,
+  ]);
+  const edited = (editRows ?? [])
+    .map((row) => {
+      const dayId = row.program_day_id as string;
+      const plan = progEx
+        .filter((pe) => pe.program_day_id === dayId)
+        .map((pe) => ({
+          id: pe.id as string,
+          exercise_id: pe.exercise_id as string,
+          name: nameById.get(pe.exercise_id as string) ?? "Exercise",
+          prescribed_sets: pe.prescribed_sets as number | null,
+          rep_scheme: pe.rep_scheme as string | null,
+          suggested_load_value: pe.suggested_load_value == null ? null : Number(pe.suggested_load_value),
+          suggested_load_type: (pe.suggested_load_type as LoadType | null) ?? null,
+        }));
+      return {
+        day: labelById.get(dayId) ?? "A training day",
+        changes: describeDayEdit(parseDayEdits(row.edits), plan),
+      };
+    })
+    .filter((e) => e.changes.length > 0);
+
+  const { data: setLogs } = await supabase
+    .from("set_logs")
+    .select("session_id, exercise_id, actual_load_value, actual_load_type, actual_reps, actual_rpe")
+    .eq("user_id", user.id)
+    .in("session_id", sessionIds);
+  const actualsByEx = new Map<
+    string,
+    { load_value: number | null; reps: number | null; rpe: number | null }[]
+  >();
+  for (const s of setLogs ?? []) {
+    if (homeSessionIds.has(s.session_id as string)) continue; // home sets are listed apart
+    const key = s.exercise_id as string;
+    const list = actualsByEx.get(key) ?? [];
+    list.push({
+      load_value: s.actual_load_value as number | null,
+      reps: s.actual_reps as number | null,
+      rpe: s.actual_rpe as number | null,
+    });
+    actualsByEx.set(key, list);
+  }
+
+  // Program order (day, then position) so the coach reads it day by day.
+  const dayInfo = new Map<string, { index: number; label: string; type: string | null }>();
+  for (const d of dayLabels ?? [])
+    dayInfo.set(d.id as string, {
+      index: Number(d.day_index),
+      label: (d.label as string | null) ?? `Day ${d.day_index}`,
+      type: (d.type as string | null) ?? null,
+    });
+  progEx.sort(
+    (a, b) =>
+      (dayInfo.get(a.program_day_id as string)?.index ?? 99) - (dayInfo.get(b.program_day_id as string)?.index ?? 99) ||
+      Number(a.position ?? 0) - Number(b.position ?? 0)
+  );
+  const refToProgExId = new Map<number, string>();
+  const exercises: ReviewExercise[] = progEx.map((pe, i) => {
+    refToProgExId.set(i, pe.id as string);
+    const di = dayInfo.get(pe.program_day_id as string);
+    return {
+      ref: i,
+      day: di ? `Day ${di.index} · ${di.label}${di.type ? ` (${di.type})` : ""}` : undefined,
+      name: nameById.get(pe.exercise_id as string) ?? "Exercise",
+      prescribed_sets: pe.prescribed_sets as number | null,
+      rep_scheme: pe.rep_scheme as string | null,
+      rep_high: pe.rep_high as number | null,
+      target_rpe_high: pe.target_rpe_high as number | null,
+      suggested_load_value: pe.suggested_load_value as number | null,
+      suggested_load_type: pe.suggested_load_type as string | null,
+      coach_note: pe.coach_note as string | null,
+      actuals: actualsByEx.get(pe.exercise_id as string) ?? [],
+    };
+  });
+
+  // Extra activities (Badminton 60 min…): name from their one set row.
+  const activityIds = new Set((actRows ?? []).map((a) => a.id as string));
+  const activityName = new Map<string, string>();
+  for (const s of setLogs ?? [])
+    if (activityIds.has(s.session_id as string))
+      activityName.set(s.session_id as string, nameById.get(s.exercise_id as string) ?? "Activity");
+  const activities = (actRows ?? []).map((a) => ({
+    name: activityName.get(a.id as string) ?? "Activity",
+    minutes: (a.duration_min as number | null) ?? null,
+    effort: (a.effort as string | null) ?? null,
+    kcal: (a.kcal as number | null) ?? null,
+  }));
+
+  // Sets logged on exercises outside the program (home swaps, this-week
+  // swaps), so that work isn't invisible to the coach.
+  const planExIds = new Set(progEx.map((pe) => pe.exercise_id as string));
+  const otherByEx = new Map<string, { load_value: number | null; load_type: string | null; reps: number | null; rpe: number | null }[]>();
+  const homeByEx = new Map<string, { load_value: number | null; load_type: string | null; reps: number | null; rpe: number | null }[]>();
+  for (const s of setLogs ?? []) {
+    const exId = s.exercise_id as string;
+    if (activityIds.has(s.session_id as string)) continue;
+    if (homeSessionIds.has(s.session_id as string)) {
+      const list = homeByEx.get(exId) ?? [];
+      list.push({
+        load_value: s.actual_load_value as number | null,
+        load_type: (s.actual_load_type as string | null) ?? null,
+        reps: s.actual_reps as number | null,
+        rpe: s.actual_rpe as number | null,
+      });
+      homeByEx.set(exId, list);
+      continue;
+    }
+    if (planExIds.has(exId)) continue;
+    const list = otherByEx.get(exId) ?? [];
+    list.push({
+      load_value: s.actual_load_value as number | null,
+      load_type: (s.actual_load_type as string | null) ?? null,
+      reps: s.actual_reps as number | null,
+      rpe: s.actual_rpe as number | null,
+    });
+    otherByEx.set(exId, list);
+  }
+  const otherLogged = Array.from(otherByEx.entries()).map(([exId, actuals]) => ({
+    name: nameById.get(exId) ?? "Exercise",
+    actuals,
+  }));
+  const homeSessions = Array.from(homeByEx.entries()).map(([exId, actuals]) => ({
+    name: nameById.get(exId) ?? "Exercise",
+    actuals,
+  }));
+
+  const notes = (sessRows ?? [])
+    .map((n) => (n.my_note as string | null)?.trim())
+    .filter((n): n is string => !!n);
+
+  let sleepQ = supabase
+    .from("sleep_logs")
+    .select("duration_min")
+    .eq("user_id", user.id)
+    .gte("slept_on", fromDate);
+  if (toDate) sleepQ = sleepQ.lt("slept_on", toDate);
+  const { data: sleepRows } = await sleepQ;
+  const sleepVals = (sleepRows ?? [])
+    .map((s) => Number(s.duration_min))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  // Watch / phone data goes to the coach only with "Share with my coach" on.
+  // Resting heart rate is never sent.
+  const { data: me } = await supabase
+    .from("profiles")
+    .select("display_name, health_sync_fields, primary_goal, goals, sports, equipment")
+    .eq("id", user.id)
+    .maybeSingle();
+  const shareHealth = readShareWithCoach(me?.health_sync_fields);
+  const activity = shareHealth ? await healthAverages(supabase, user.id, fromDate, toDate ?? null) : null;
+  const avgSleep = sleepVals.length
+    ? sleepVals.reduce((a, b) => a + b, 0) / sleepVals.length
+    : activity?.avg_sleep_min ?? null;
+  let watchWorkouts: { kind: string; minutes: number | null; kcal: number | null }[] = [];
+  if (shareHealth) {
+    let wq = supabase
+      .from("health_workouts")
+      .select("kind, minutes, kcal")
+      .eq("user_id", user.id)
+      .gte("started_at", fromISO)
+      .order("started_at", { ascending: true })
+      .limit(30);
+    if (toISO) wq = wq.lt("started_at", toISO);
+    const { data: wRows } = await wq;
+    watchWorkouts = (wRows ?? []).map((w) => ({
+      kind: String(w.kind ?? "Workout"),
+      minutes: w.minutes == null ? null : Number(w.minutes),
+      kcal: w.kcal == null ? null : Number(w.kcal),
+    }));
+  }
+
+  // The user's own "From now on" plan edits in the last 7 days.
+  const { data: editLog } = await supabase
+    .from("program_edit_log")
+    .select("summary")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .gte("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString())
+    .order("created_at", { ascending: true })
+    .limit(20);
+  const who = ((me?.display_name as string | null) ?? "").trim().split(/\s+/)[0] || "The user";
+
+  const { data: weightRows } = await supabase
+    .from("weights")
+    .select("kg, measured_on")
+    .eq("user_id", user.id)
+    .order("measured_on", { ascending: false })
+    .limit(8);
+  let weightTrend = "no recent weigh-ins";
+  if (weightRows && weightRows.length >= 2) {
+    const newest = Number(weightRows[0].kg);
+    const oldest = Number(weightRows[weightRows.length - 1].kg);
+    const diff = newest - oldest;
+    weightTrend = `${newest}kg now, ${diff >= 0 ? "+" : ""}${diff.toFixed(2)}kg over ${weightRows.length} readings`;
+  }
+
+  const everyday = (Array.isArray(me?.sports) ? (me?.sports as unknown[]) : [])
+    .filter((v): v is string => typeof v === "string" && EVERYDAY_VALUES.includes(v))
+    .map((v) => EVERYDAY_ACTIVITY.find((o) => o.value === v)?.label ?? v);
+  const ctx: ReviewContext = {
+    goals_line: goalsLine(me?.primary_goal, me?.goals),
+    everyday,
+    exercises,
+    notes,
+    skipped,
+    edited,
+    home_days: (homeRows ?? []).length,
+    home_sessions: homeSessions,
+    other_logged: otherLogged,
+    activities,
+    watch_workouts: watchWorkouts,
+    own_edits: { who, lines: (editLog ?? []).map((e) => String(e.summary ?? "")).filter(Boolean) },
+    avg_sleep_min: avgSleep,
+    weight_trend: weightTrend,
+    activity,
+    conditions: health.conditions,
+    ended_injuries: health.ended,
+    days: Array.from(dayInfo.values())
+      .sort((a, b) => a.index - b.index)
+      .map((d) => ({ day: d.index, label: d.label, type: d.type })),
+    library: Array.from(new Set(Array.from(nameById.values()))).slice(0, 150),
+    equipment: (Array.isArray(me?.equipment) ? (me?.equipment as unknown[]) : []).filter(
+      (v): v is string => typeof v === "string"
+    ),
+    plan_week: { starts: wk.startedOn, days_left: Math.max(1, 7 - daysBetween(wk.startedOn, todayLocal(tz))) },
+  };
+
+  const r = await generateJson({
+    job: "review",
+    system: REVIEW_SYSTEM_PROMPT,
+    user: buildReviewUserMessage(ctx),
+    schema: PROPOSAL_JSON_SCHEMA,
+    toolName: "propose_changes",
+    maxTokens: 12000, // whole-day plans need more room than load tweaks
+    deadline,
+    effort: "medium",
+    track: { supabase, userId: user.id },
+  });
+  if (!r.ok) return { ok: false, error: r.error, limited: r.limited };
+  const parsed = validateProposal(r.data, exercises.length, new Set(Array.from(dayInfo.values()).map((d) => d.index)));
+  if (!parsed.ok) return { ok: false, error: parsed.error };
+  const proposal = parsed.proposal;
+
+  // Save the NEW proposal first. Old pending proposals are only removed once
+  // the new one (and all its items) saved — a failure never loses a review.
+  const { data: propRow, error: pErr } = await supabase
+    .from("progression_proposals")
+    .insert({
+      user_id: user.id,
+      program_id: program.id,
+      week_start: fromDate,
+      plan_week_start: wk.startedOn,
+      status: "pending",
+      summary: proposal.summary,
+      recap: buildRecap({
+        sessions: (sessRows ?? []).length - (actRows ?? []).length,
+        planned: Array.from(dayInfo.values()).filter((d) => d.type !== "rest").length,
+        rpes: (setLogs ?? []).map((x) => Number(x.actual_rpe)).filter((n) => Number.isFinite(n) && n > 0),
+        notes: [...skipped.map((k) => k.note).filter((n): n is string => !!n), ...notes],
+        skipped: skipped.length,
+        watch: watchWorkouts.length,
+      }),
+    })
+    .select("id")
+    .single();
+  if (pErr || !propRow) return { ok: false, error: "Couldn't save the review." };
+  const newId = propRow.id as string;
+
+  const itemRows = proposal.items
+    .map((it) => {
+      const progExId = refToProgExId.get(it.ref);
+      if (!progExId) return null;
+      return {
+        user_id: user.id,
+        proposal_id: newId,
+        program_exercise_id: progExId,
+        // The exercise the row holds now: approving checks it still does.
+        exercise_id: (progEx[it.ref]?.exercise_id as string | undefined) ?? null,
+        field: it.field,
+        // The CURRENT value always comes from the program, never the model.
+        old_value: currentValue(progEx[it.ref] as Record<string, unknown> | undefined, it.field),
+        new_value: it.new_value,
+        rationale: it.rationale,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+  if (itemRows.length) {
+    const { error: itemErr } = await supabase
+      .from("proposal_items")
+      .insert(itemRows);
+    if (itemErr) {
+      await supabase
+        .from("progression_proposals")
+        .delete()
+        .eq("id", newId)
+        .eq("user_id", user.id);
+      return { ok: false, error: "Couldn't save the review items. Your earlier review is unchanged." };
+    }
+  }
+
+  // Whole days for the planned week (this week only, on approval).
+  let dayCount = 0;
+  if (proposal.day_plans.length) {
+    const idByDayIndex = new Map<number, string>();
+    for (const [id, d] of Array.from(dayInfo.entries())) idByDayIndex.set(d.index, id);
+    const ids = await resolveExerciseIds(
+      supabase,
+      user.id,
+      proposal.day_plans.flatMap((dp) => dp.exercises.map((e) => ({ name: e.name, category: guessCategory(e.name) })))
+    );
+    const dayRows = proposal.day_plans
+      .map((dp) => {
+        const dayId = idByDayIndex.get(dp.day);
+        if (!dayId) return null;
+        const planRows = progEx.filter((pe) => pe.program_day_id === dayId);
+        const used = new Set<string>();
+        const items = dp.exercises
+          .map((e, i) => {
+            const exId = ids.get(e.name.toLowerCase());
+            if (!exId) return null;
+            // Same exercise the plan already has that day → keep its row (history links up).
+            const same = planRows.find((pe) => pe.exercise_id === exId && !used.has(pe.id as string));
+            if (same) used.add(same.id as string);
+            return cleanItem(
+              {
+                key: same ? (same.id as string) : `c${i}${Math.random().toString(36).slice(2, 10)}`,
+                source_id: same ? (same.id as string) : null,
+                name: e.name,
+                category: guessCategory(e.name),
+                activity: false,
+                prescribed_sets: e.sets,
+                rep_scheme: e.reps,
+                suggested_load_value: e.load_value,
+                suggested_load_type: e.load_type,
+                target_rpe_low: null,
+                target_rpe_high: null,
+                coach_note: e.note,
+                swapped_from: null,
+              },
+              exId
+            );
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        return {
+          user_id: user.id,
+          proposal_id: newId,
+          program_day_id: dayId,
+          label: dp.title.slice(0, 60) || null,
+          what: dp.what.slice(0, 200),
+          rationale: dp.rationale.slice(0, 400) || null,
+          edits: items,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+    if (dayRows.length) {
+      const { error: dayErr } = await supabase.from("proposal_days").insert(dayRows);
+      if (dayErr) {
+        console.error(`[weekly plan] day rows: ${dayErr.message}`);
+        await supabase.from("progression_proposals").delete().eq("id", newId).eq("user_id", user.id);
+        return { ok: false, error: "Couldn't save the plan. Your earlier review is unchanged." };
+      }
+      dayCount = dayRows.length;
+    }
+  }
+
+  await supabase
+    .from("progression_proposals")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("status", "pending")
+    .neq("id", newId);
+
+  return { ok: true, proposalId: newId, changes: itemRows.length + dayCount, summary: proposal.summary };
+}
+
+
+// ── Week ended → start the next week and build its plan ────────────────────
+
+export type PrepareResult =
+  | { ok: true; state: "not_ended" | "planned" | "nothing_logged" | "limited"; week?: number; changes?: number }
+  | { ok: false; error: string };
+
+// When the current week has ended: move to week N+1 (today) and ask the
+// coach for its plan. Safe to call twice at once — only one call advances.
+export async function prepareWeekPlan(
+  supabase: Supa,
+  userId: string,
+  opts: { deadline: number; notify?: boolean }
+): Promise<PrepareResult> {
+  const tz = await getUserTz(supabase, userId);
+  const status = await getWeekStatus(supabase, userId, tz);
+  if (!status || !status.weekEnded) return { ok: true, state: "not_ended" };
+  const program = status.program;
+  const cur = await loadWeek(supabase, userId, program.id, tz);
+  const today = todayLocal(tz);
+
+  let upd = supabase
+    .from("programs")
+    .update({ current_week: cur.week + 1, week_started_on: today })
+    .eq("id", program.id)
+    .eq("user_id", userId);
+  upd = cur.stored ? upd.eq("week_started_on", cur.stored) : upd.is("week_started_on", null);
+  const { data: moved, error } = await upd.select("id");
+  if (error) return { ok: false, error: "Couldn't start the new week." };
+  if (!moved || !moved.length) return { ok: true, state: "not_ended" }; // someone else just did it
+
+  const week = cur.week + 1;
+  // A "building" marker so Train / Today show progress (not a second button)
+  // while the coach works. Removed when the run ends, however it ends.
+  const { data: marker } = await supabase
+    .from("progression_proposals")
+    .insert({ user_id: userId, program_id: program.id, week_start: cur.startedOn, plan_week_start: today, status: "building", summary: "Building…" })
+    .select("id")
+    .single();
+  const r = await runWeeklyReview(supabase, userId, { reviewFrom: cur.startedOn, deadline: opts.deadline });
+  if (marker?.id) await supabase.from("progression_proposals").delete().eq("id", marker.id as string).eq("user_id", userId);
+  if (!r.ok) {
+    if (r.empty || r.limited) {
+      // Remember that this week has no plan to build (no retry loop).
+      await supabase.from("progression_proposals").insert({
+        user_id: userId,
+        program_id: program.id,
+        week_start: cur.startedOn,
+        plan_week_start: today,
+        status: r.limited ? "limited" : "empty",
+        summary: r.limited ? "Coach limit used up this month." : "Nothing logged last week.",
+      });
+      return { ok: true, state: r.limited ? "limited" : "nothing_logged", week };
+    }
+    return { ok: false, error: r.error };
+  }
+  if (opts.notify !== false) await notifyPlanReady(userId, zoneOf(tz), week, r.proposalId, r.changes);
+  return { ok: true, state: "planned", week, changes: r.changes };
+}
+
+// Bell + push: "Your Week 6 plan is ready". Written with the service role
+// (users can't insert notifications), always for this one user.
+export async function notifyPlanReady(userId: string, zone: string, week: number, proposalId: string, changes: number) {
+  try {
+    const admin = createAdminClient();
+    const title = `Your Week ${week} plan is ready`;
+    const body = changes
+      ? `${changes} change${changes === 1 ? "" : "s"} from last week. Tap to see them — nothing changes until you approve.`
+      : "Your coach looked at last week. Tap to see the plan.";
+    const { data: ins } = await admin
+      .from("notifications")
+      .upsert(
+        [{ user_id: userId, kind: "review", title, body, url: "/workout/review", dedupe_key: `review:${proposalId}` }],
+        { onConflict: "user_id,dedupe_key", ignoreDuplicates: true }
+      )
+      .select("id");
+    if (!ins?.length) return;
+    const { data: prefRow } = await admin.from("notification_prefs").select("*").eq("user_id", userId).maybeSingle();
+    const prefs = readPrefs(prefRow);
+    if (!prefs.enabled) return;
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+    const now = Number(parts.find((p) => p.type === "hour")?.value) * 60 + Number(parts.find((p) => p.type === "minute")?.value);
+    if (inQuietHours(prefs, now)) return; // the bell still has it
+    const sent = await pushToUser(admin, userId, { title, body, url: "/workout/review", tag: "review" });
+    if (sent > 0)
+      await admin.from("notifications").update({ pushed_at: new Date().toISOString() }).eq("id", ins[0].id).eq("user_id", userId);
+  } catch (e) {
+    console.error(`[weekly plan] notify failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+// ── What Train / Today show for the current week's plan ────────────────────
+
+export type PlanState = {
+  pending: { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[] } | null;
+  building: boolean; // the coach is working on it right now
+  any: boolean; // the week has a plan row of any kind (decided, empty, limited…)
+};
+
+export async function getPlanState(supabase: Supa, userId: string, programId: string, weekStartedOn: string): Promise<PlanState> {
+  const { data: rows } = await supabase
+    .from("progression_proposals")
+    .select("id, status, summary, created_at")
+    .eq("user_id", userId)
+    .eq("program_id", programId)
+    .eq("plan_week_start", weekStartedOn)
+    .order("created_at", { ascending: false })
+    .limit(10);
+  const list = rows ?? [];
+  const fresh = (iso: unknown) => typeof iso === "string" && Date.now() - Date.parse(iso) < 6 * 60_000;
+  const building = list.some((r) => r.status === "building" && fresh(r.created_at));
+  const pend = list.find((r) => r.status === "pending");
+  // A stale "building" row (the run died) doesn't count as a plan.
+  const any = list.some((r) => r.status !== "building");
+  if (!pend) return { pending: null, building, any };
+  const [{ data: items }, { data: days }] = await Promise.all([
+    supabase.from("proposal_items").select("id, field").eq("user_id", userId).eq("proposal_id", pend.id as string),
+    supabase.from("proposal_days").select("id, label, edits").eq("user_id", userId).eq("proposal_id", pend.id as string),
+  ]);
+  const chips: string[] = [];
+  for (const d of days ?? []) chips.push(Array.isArray(d.edits) && d.edits.length === 0 ? "A day → rest" : `→ ${(d.label as string | null) ?? "new day"}`);
+  const loads = (items ?? []).filter((i) => i.field === "suggested_load_value").length;
+  const others = (items ?? []).length - loads;
+  if (loads) chips.push(`${loads} load change${loads === 1 ? "" : "s"}`);
+  if (others) chips.push(`${others} other tweak${others === 1 ? "" : "s"}`);
+  return {
+    pending: {
+      id: pend.id as string,
+      summary: (pend.summary as string | null) ?? "",
+      itemIds: (items ?? []).map((i) => i.id as string),
+      dayIds: (days ?? []).map((d) => d.id as string),
+      chips: chips.slice(0, 4),
+    },
+    building,
+    any,
+  };
+}

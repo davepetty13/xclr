@@ -13,6 +13,8 @@ import { NotifyBell } from "@/components/app/notify-bell";
 import { loadInbox } from "@/lib/inbox";
 import { fmtSleep, toHealthDay } from "@/lib/health";
 import { AutoTour } from "@/components/app/tour-launchers";
+import { getPlanState } from "@/lib/weekly-plan";
+import { WeekPlanCard } from "@/components/app/week-plan-card";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -32,6 +34,10 @@ function localHour(tz: string): number {
     return new Date().getHours();
   }
 }
+
+// When a week has ended, Today starts the next one and the coach builds its
+// plan (Server Action prepareMyWeek). Must match AI_BUDGET_SECONDS.review.
+export const maxDuration = 300;
 
 export default async function TodayPage() {
   const supabase = createClient();
@@ -135,6 +141,18 @@ export default async function TodayPage() {
   const sleepFrom = status?.weekStartedOn ?? addDays(today, -6);
   // Exercise count = this week's list for the day ("This week only" edits
   // win over the plan); "At home today" is noted beside it.
+  const planState = status && !status.weekEnded
+    ? await getPlanState(supabase, user.id, status.program.id, status.weekStartedOn)
+    : null;
+  const planMode: "auto" | "building" | "ready" | null = !status
+    ? null
+    : status.weekEnded
+      ? "auto"
+      : planState?.building
+        ? "building"
+        : planState?.pending
+          ? "ready"
+          : null;
   const [exerciseCount, atHomeToday, { data: sleepRows }] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
@@ -255,6 +273,14 @@ export default async function TodayPage() {
           endedAtLabel={endedAtLabel}
           prevLabel={prettyDate(addDays(today, -1))}
           canUndo={dayInfo.canUndo}
+        />
+      ) : null}
+
+      {planMode && status ? (
+        <WeekPlanCard
+          mode={planMode}
+          week={status.weekEnded ? status.week + 1 : status.week}
+          plan={planState?.pending ?? null}
         />
       ) : null}
 
@@ -437,7 +463,7 @@ export default async function TodayPage() {
           <div className="min-w-0">
             <p className="text-xs font-semibold text-muted">Week {status.week}</p>
             <p className="mt-0.5 font-display text-[19px] font-bold">
-              {status.weekEnded ? "New week — repeat or fresh?" : "All sessions done"}
+              {status.weekEnded ? "New week starting" : "All sessions done"}
             </p>
           </div>
           <span className="btn-primary btn-primary-green min-h-[38px] shrink-0 text-[13px]">

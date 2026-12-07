@@ -3,11 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { NewWeek } from "@/app/(app)/workout/new-week";
 import {
   generateWeeklyReview,
   applyProposal,
 } from "@/app/(app)/workout/actions";
+import { buildMyWeekPlan, updateInjury } from "@/app/(app)/workout/plan-actions";
+import { AVOID_OPTIONS, untilOptions } from "@/lib/injury";
+import type { PlanRecap } from "@/lib/weekly-plan";
 
 export type ReviewItem = {
   id: string;
@@ -20,10 +22,22 @@ export type ReviewItem = {
   progress: boolean; // load goes up (or assist goes down)
   rationale: string;
 };
+export type ReviewDay = {
+  id: string;
+  dayIndex: number;
+  label: string | null;
+  what: string;
+  rationale: string;
+  exercises: string[]; // "Easy walk (1×30 · 30 min)"; [] = rest
+};
+export type ReviewInjury = { id: string; label: string; until: string; avoid: string[] };
 export type PendingProposal = {
   id: string;
   summary: string;
   items: ReviewItem[];
+  days: ReviewDay[];
+  recap: PlanRecap | null;
+  planWeek: string | null; // the week this plan is for (null = an older-style review)
   currentWeek: boolean; // reviewed week is still the one in progress
   preparedOn: string | null;
 } | null;
@@ -92,48 +106,144 @@ const FIELD_LABEL: Record<string, string> = {
   coach_note: "Coach note",
 };
 
+const pretty = (iso: string) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function InjuryBanner({ inj, today }: { inj: ReviewInjury; today: string }) {
+  const router = useRouter();
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async (change: { healed?: boolean; until?: string }) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await updateInjury(inj.id, change);
+      if (r.ok) {
+        setEditing(false);
+        router.refresh();
+      } else setError(r.error);
+    } catch {
+      setError("That didn't go through. Try again.");
+    }
+    setBusy(false);
+  };
+  const avoid = inj.avoid.map((a) => AVOID_OPTIONS.find((o) => o.value === a)?.label ?? a);
+  return (
+    <section aria-label={`Injury: ${inj.label}`} className="flex flex-col gap-1 rounded-tile bg-ember-soft px-4 py-3">
+      <p className="text-sm font-bold text-ember-text">
+        {inj.label}
+        {avoid.length ? ` · ${avoid.join(", ").toLowerCase()}` : ""}
+      </p>
+      <p className="text-[13px] text-ink">
+        Until <strong>{pretty(inj.until)}</strong>. Every plan follows this until then, then your coach eases things back in.
+      </p>
+      {editing ? (
+        <label className="mt-1 flex flex-col gap-1 text-xs font-semibold text-muted">
+          New end date
+          <select
+            defaultValue={inj.until}
+            disabled={busy}
+            onChange={(e) => void go({ until: e.target.value })}
+            className="field text-sm font-normal"
+          >
+            {untilOptions(today, inj.until).map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <div className="flex gap-4">
+          <button type="button" disabled={busy} onClick={() => setEditing(true)} className="min-h-[44px] text-[13px] font-bold text-ember-text underline">
+            Change date
+          </button>
+          <button type="button" disabled={busy} onClick={() => void go({ healed: true })} className="min-h-[44px] text-[13px] font-bold text-ember-text underline">
+            {busy ? "Saving…" : "It's healed"}
+          </button>
+        </div>
+      )}
+      {error ? (
+        <p role="alert" className="text-xs font-semibold text-ember-text">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function Recap({ recap }: { recap: PlanRecap }) {
+  const lines: string[] = [];
+  lines.push(
+    `Trained ${recap.sessions} of ${recap.planned} day${recap.planned === 1 ? "" : "s"}${recap.avg_rpe != null ? ` · avg effort RPE ${recap.avg_rpe}` : ""}`
+  );
+  if (recap.skipped) lines.push(`${recap.skipped} day${recap.skipped === 1 ? "" : "s"} skipped`);
+  if (recap.watch) lines.push(`${recap.watch} Watch workout${recap.watch === 1 ? "" : "s"}`);
+  return (
+    <section aria-label="What your coach looked at" className="glass flex flex-col gap-1.5 px-4 py-3.5">
+      <h3 className="text-xs font-bold tracking-[0.06em] text-muted">WHAT I LOOKED AT FROM LAST WEEK</h3>
+      <ul className="flex flex-col gap-1 text-sm text-ink">
+        {lines.map((l) => (
+          <li key={l}>• {l}</li>
+        ))}
+        {recap.notes.length ? (
+          <li>
+            • Your notes:{" "}
+            {recap.notes.map((n, i) => (
+              <span key={i} className="italic">
+                {i ? ", " : ""}“{n}”
+              </span>
+            ))}
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
+function UseBox({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs font-bold text-ink">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} className="h-5 w-5 accent-green" />
+      Use
+    </label>
+  );
+}
+
 export function WeekReview({
   proposal,
   week,
-  weekComplete = false,
   summary,
   loadError = false,
+  injuries = [],
+  today,
 }: {
   proposal: PendingProposal;
   week: number;
   weekComplete?: boolean;
   summary: ReviewSummary | null;
   loadError?: boolean;
+  injuries?: ReviewInjury[];
+  today: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // itemId → true (approve) / false (keep). Missing = not decided yet: every
-  // card needs an explicit tap, and a decided card settles.
-  const [decisions, setDecisions] = useState<Record<string, boolean>>({});
-  // Set once decisions are saved; outlives the refresh that clears `proposal`.
-  const [saved, setSaved] = useState<{
-    approved: number;
-    currentWeek: boolean;
-  } | null>(null);
+  // Every change starts ticked; untick any you don't want.
+  const [off, setOff] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [saved, setSaved] = useState<number | null>(null);
 
-  async function run(
-    fn: () => Promise<{ ok: boolean; error?: string }>,
-    onOk?: () => void,
-  ) {
+  async function run(fn: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void) {
     setBusy(true);
     setError(null);
     let r: { ok: boolean; error?: string };
     try {
       r = await fn();
     } catch (err) {
-      // Server action failed outright (function timeout / 5xx / dropped
-      // connection) — show it instead of leaving the button stuck.
       console.error("[week review] action failed", err);
-      r = {
-        ok: false,
-        error: "That took too long or the connection dropped. Try again.",
-      };
+      r = { ok: false, error: "That took too long or the connection dropped. Try again." };
     }
     setBusy(false);
     if (r.ok) {
@@ -142,38 +252,27 @@ export function WeekReview({
     } else setError(r.error ?? "Something went wrong.");
   }
 
-  // ---- decisions saved → offer the same new-week choice as Train/Today ----
-  if (saved) {
-    const n = saved.approved;
+  const banners = injuries.map((i) => <InjuryBanner key={i.id} inj={i} today={today} />);
+
+  if (saved !== null) {
     return (
       <div className="flex flex-col gap-3">
-        <section
-          aria-live="polite"
-          className="flex flex-col gap-1 rounded-card bg-green-soft px-4 py-3.5 shadow-card"
-        >
+        <section aria-live="polite" className="flex flex-col gap-1 rounded-card bg-green-soft px-4 py-3.5 shadow-card">
           <p className="inline-flex items-center gap-1.5 text-[15px] font-bold text-ink">
             <span className="text-green">
               <CheckIcon />
             </span>
-            Decisions saved
+            {saved > 0 ? "Plan approved" : "Kept as is"}
           </p>
           <p className="text-[13px] text-ink">
-            {n > 0
-              ? `${n} change${n === 1 ? "" : "s"} approved. ${
-                  saved.currentWeek
-                    ? "They're in your program now."
-                    : `They're in week ${week} now.`
-                }`
-              : "Nothing changes. Your program stays as it is."}
+            {saved > 0
+              ? `${saved} change${saved === 1 ? "" : "s"} in your plan now. Day changes are for this week only.`
+              : "Nothing changes. Your plan stays as it is."}
           </p>
         </section>
-        {saved.currentWeek ? (
-          <NewWeek week={week} weekComplete={weekComplete} defaultOpen />
-        ) : (
-          <Link href="/workout" className="btn-secondary w-full text-sm">
-            Back to Train
-          </Link>
-        )}
+        <Link href="/workout" className="btn-primary w-full text-sm">
+          Go to Train
+        </Link>
       </div>
     );
   }
@@ -181,31 +280,26 @@ export function WeekReview({
   if (!proposal) {
     return (
       <div className="flex flex-col gap-3">
-        <h2 className="px-1 font-display text-lg font-bold tracking-[-0.01em] text-ink">
-          Week {week} review
-        </h2>
+        <h2 className="px-1 font-display text-lg font-bold tracking-[-0.01em] text-ink">Week {week} plan</h2>
         <SummaryBand summary={summary} />
+        {banners}
         {loadError ? (
-          <p
-            role="alert"
-            className="glass px-4 py-3.5 text-sm font-medium text-muted"
-          >
-            Couldn&apos;t load your review. Try again in a moment.
+          <p role="alert" className="glass px-4 py-3.5 text-sm font-medium text-muted">
+            Couldn&apos;t load your plan. Try again in a moment.
           </p>
         ) : (
           <section className="glass flex flex-col gap-3 px-4 py-3.5">
             <p className="text-sm font-medium text-ink">
-              No pending review. When you&apos;ve logged a week of training,
-              Xclr can look at how it went and propose small adjustments — you
-              approve each one.
+              No changes waiting. Each week your coach builds the next week&apos;s plan by itself when the week ends — you
+              approve it. You can also ask for a look at this week so far.
             </p>
             <button
               type="button"
               disabled={busy}
               onClick={() => void run(() => generateWeeklyReview())}
-              className="btn-primary w-full text-sm"
+              className="btn-secondary w-full text-sm"
             >
-              {busy ? "Reviewing your week…" : "Get my coach's review"}
+              {busy ? "Reviewing your week…" : "Review this week so far"}
             </button>
             {error ? (
               <p role="alert" className={errorCls}>
@@ -218,238 +312,138 @@ export function WeekReview({
     );
   }
 
-  // Only explicitly approved items are sent; undecided ones block saving.
-  const approvedIds = proposal.items
-    .filter((it) => decisions[it.id] === true)
-    .map((it) => it.id);
-  const left = proposal.items.filter(
-    (it) => decisions[it.id] === undefined,
-  ).length;
-  const currentWeek = proposal.currentWeek;
-  // Saving never starts a week (startNextWeek=false); the Repeat / Fresh choice
-  // is offered afterwards.
-  const save = (ids: string[]) =>
-    void run(
-      () => applyProposal(proposal.id, ids, false),
-      () => setSaved({ approved: ids.length, currentWeek }),
-    );
+  const dayIds = proposal.days.filter((d) => !off[d.id]).map((d) => d.id);
+  const itemIds = proposal.items.filter((it) => !off[it.id]).map((it) => it.id);
+  const total = proposal.days.length + proposal.items.length;
+  const chosen = dayIds.length + itemIds.length;
+  const save = (items: string[], days: string[]) =>
+    void run(() => applyProposal(proposal.id, items, false, days), () => setSaved(items.length + days.length));
+  const set = (id: string, on: boolean) => setOff((o) => ({ ...o, [id]: !on }));
 
   return (
     <div className="flex flex-col gap-3">
       <header className="px-1">
         <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
-          {proposal.currentWeek ? `Week ${week} review` : "Last week's review"}
+          {proposal.planWeek ? `Week ${week} plan` : proposal.currentWeek ? `Week ${week} review` : "Last week's review"}
         </h2>
-        {proposal.preparedOn ? (
-          <p className="mt-0.5 text-xs font-medium text-muted">
-            Prepared {proposal.preparedOn} by your coach
-          </p>
-        ) : null}
+        <p className="mt-0.5 text-xs font-medium text-muted">
+          From your coach{proposal.preparedOn ? ` · ${proposal.preparedOn}` : ""} · nothing changes until you approve
+        </p>
       </header>
       <SummaryBand summary={summary} />
-      {proposal.summary ? (
-        <p className="px-1 text-sm font-medium text-muted">
-          {proposal.summary}
+      {proposal.recap ? <Recap recap={proposal.recap} /> : null}
+      {banners}
+      {proposal.summary ? <p className="px-1 text-sm font-medium text-ink">{proposal.summary}</p> : null}
+
+      {total === 0 ? (
+        <section className="glass flex flex-col gap-3 px-4 py-3.5">
+          <p className="text-sm font-medium text-ink">Nothing to change this week. Keep doing what you&apos;re doing.</p>
+          <button type="button" disabled={busy} onClick={() => save([], [])} className="btn-primary w-full text-sm">
+            {busy ? "Saving…" : "Got it"}
+          </button>
+        </section>
+      ) : (
+        <section aria-label="Changes" className="glass flex flex-col px-4 pb-1 pt-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold tracking-[0.06em] text-muted">
+              {total} CHANGE{total === 1 ? "" : "S"}
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                setOff(chosen ? Object.fromEntries([...proposal.days, ...proposal.items].map((x) => [x.id, true])) : {})
+              }
+              className="min-h-[44px] text-xs font-bold text-ink underline"
+            >
+              {chosen ? "Untick all" : "Tick all"}
+            </button>
+          </div>
+          {proposal.days.map((d) => (
+            <div key={d.id} className="flex flex-col gap-1 border-t border-hairline py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold tracking-[0.06em] text-muted">DAY {d.dayIndex} · THIS WEEK ONLY</p>
+                  <p className="text-sm font-bold text-ink">{d.what}</p>
+                  {d.rationale ? <p className="mt-0.5 text-[13px] leading-snug text-muted">{d.rationale}</p> : null}
+                </div>
+                <UseBox on={!off[d.id]} onChange={(v) => set(d.id, v)} label={`Use the Day ${d.dayIndex} change`} />
+              </div>
+              {d.exercises.length ? (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={!!open[d.id]}
+                    onClick={() => setOpen((o) => ({ ...o, [d.id]: !o[d.id] }))}
+                    className="min-h-[44px] self-start text-xs font-bold text-ink underline"
+                  >
+                    {open[d.id] ? "Hide the day" : `See the day (${d.exercises.length} exercise${d.exercises.length === 1 ? "" : "s"})`}
+                  </button>
+                  {open[d.id] ? (
+                    <ul className="flex flex-col gap-0.5 pb-1 text-[13px] text-ink">
+                      {d.exercises.map((e, i) => (
+                        <li key={i}>• {e}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              ) : (
+                <p className="text-xs font-semibold text-muted">Rest day this week.</p>
+              )}
+            </div>
+          ))}
+          {proposal.items.map((it) => {
+            const label = FIELD_LABEL[it.field] ?? it.field;
+            const hold = it.old_value.trim() !== "" && it.old_value.trim() === it.new_value.trim();
+            return (
+              <div key={it.id} className="flex items-start justify-between gap-3 border-t border-hairline py-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold tracking-[0.06em] text-muted">
+                    {label.toUpperCase()}
+                    {it.progress ? " · PROGRESS" : ""} · FROM NOW ON
+                  </p>
+                  <p className="tnum text-sm font-bold text-ink">
+                    {it.exercise}:{" "}
+                    {hold ? `stay at ${it.new_display}` : `${it.old_value ? `${it.old_display} → ` : ""}${it.new_display}`}
+                  </p>
+                  {it.rationale ? <p className="mt-0.5 text-[13px] leading-snug text-muted">{it.rationale}</p> : null}
+                </div>
+                <UseBox on={!off[it.id]} onChange={(v) => set(it.id, v)} label={`Use the ${it.exercise} change`} />
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {error ? (
+        <p role="alert" className={errorCls}>
+          {error}
         </p>
       ) : null}
 
-      {proposal.items.length === 0 ? (
-        <section className="glass flex flex-col gap-3 px-4 py-3.5">
-          <p className="text-sm font-medium text-ink">
-            Nothing to change this week. Keep doing what you&apos;re doing.
-          </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => save([])}
-            className="btn-primary w-full text-sm"
-          >
-            {busy ? "Saving…" : "Got it"}
+      {total > 0 ? (
+        <div className="flex flex-col gap-2">
+          <button type="button" disabled={busy} onClick={() => save(itemIds, dayIds)} className="btn-primary tnum w-full text-sm">
+            {busy ? "Saving…" : chosen ? `Approve ${chosen} change${chosen === 1 ? "" : "s"}` : "Keep everything as is"}
           </button>
-          {error ? (
-            <p role="alert" className={errorCls}>
-              {error}
-            </p>
-          ) : null}
-        </section>
-      ) : (
-        <>
-          {proposal.items.map((it) => {
-            const decision = decisions[it.id]; // undefined = not decided yet
-            const hold =
-              it.old_value.trim() !== "" &&
-              it.old_value.trim() === it.new_value.trim();
-            const label = FIELD_LABEL[it.field] ?? it.field;
-            const keepLabel = it.old_value
-              ? `Keep ${it.old_display}`
-              : "Keep as is";
-            const change = (
-              <button
-                type="button"
-                onClick={() =>
-                  setDecisions((d) => {
-                    const next = { ...d };
-                    delete next[it.id];
-                    return next;
-                  })
-                }
-                className="min-h-[44px] self-start text-xs font-semibold text-muted underline-offset-4 hover:underline"
-              >
-                Change
-              </button>
-            );
-
-            if (decision === true) {
-              return (
-                <section
-                  key={it.id}
-                  aria-label={`${it.exercise}, approved`}
-                  className="flex flex-col gap-1 rounded-card bg-green-soft px-4 pt-3 shadow-card"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[15px] font-bold text-ink">
-                      {it.exercise}
-                    </span>
-                    <span className="mark mark-green gap-1">
-                      <CheckIcon />
-                      Approved
-                    </span>
-                  </div>
-                  <p className="text-[13px] text-ink">
-                    <strong className="tnum font-display">
-                      {it.old_value ? `${it.old_display} → ` : ""}
-                      {it.new_display}
-                    </strong>
-                    {it.rationale ? (
-                      <span className="text-muted"> · {it.rationale}</span>
-                    ) : null}
-                  </p>
-                  {change}
-                </section>
-              );
-            }
-
-            if (decision === false) {
-              return (
-                <section
-                  key={it.id}
-                  aria-label={`${it.exercise}, kept`}
-                  className="glass flex flex-col gap-1 px-4 pt-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-[15px] font-bold text-ink">
-                      {it.exercise}
-                    </span>
-                    <span className="mark mark-neutral">Kept</span>
-                  </div>
-                  <p className="text-[13px] text-muted">
-                    {label} stays at{" "}
-                    <strong className="tnum font-display text-ink">
-                      {it.old_display || "the current value"}
-                    </strong>
-                    .
-                  </p>
-                  {change}
-                </section>
-              );
-            }
-
-            return (
-              <section
-                key={it.id}
-                aria-label={`${it.exercise} proposal`}
-                className="glass flex flex-col gap-2.5 px-4 py-3.5"
-              >
-                <div className="flex items-baseline justify-between">
-                  <span className="text-[15px] font-bold text-ink">
-                    {it.exercise}
-                  </span>
-                  <span
-                    className={`mark ${hold ? "mark-amber" : it.progress ? "mark-green" : "mark-neutral"}`}
-                  >
-                    {hold ? "Hold" : it.progress ? "Progress" : label}
-                  </span>
-                </div>
-                {hold ? (
-                  <p className="text-[13px] text-ink">
-                    <strong>Stay at {it.new_display}.</strong>
-                  </p>
-                ) : (
-                  <p className="tnum flex flex-wrap items-baseline gap-2.5">
-                    {it.old_value ? (
-                      <>
-                        <span className="font-display text-xl font-semibold text-muted line-through">
-                          <span className="sr-only">From </span>
-                          {it.old_display}
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className="text-[15px] text-muted"
-                        >
-                          →
-                        </span>
-                      </>
-                    ) : null}
-                    <span className="font-display text-[28px] font-bold leading-tight tracking-[-0.02em] text-ink">
-                      <span className="sr-only">to </span>
-                      {it.new_display}
-                    </span>
-                  </p>
-                )}
-                {it.rationale ? (
-                  <p className="text-[13px] leading-snug text-ink">
-                    {it.rationale}
-                  </p>
-                ) : null}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDecisions((d) => ({ ...d, [it.id]: true }))
-                    }
-                    className="btn-primary btn-primary-green px-3 text-[13px]"
-                  >
-                    Approve
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDecisions((d) => ({ ...d, [it.id]: false }))
-                    }
-                    className="btn-secondary px-3 text-[13px]"
-                  >
-                    {keepLabel}
-                  </button>
-                </div>
-              </section>
-            );
-          })}
-
-          {error ? (
-            <p role="alert" className={errorCls}>
-              {error}
-            </p>
-          ) : null}
-
-          <div className="flex flex-col gap-1.5">
+          <button type="button" disabled={busy} onClick={() => save([], [])} className="btn-secondary w-full text-sm">
+            Keep last week&apos;s plan
+          </button>
+          {proposal.planWeek ? (
             <button
               type="button"
-              disabled={busy || left > 0}
-              onClick={() => save(approvedIds)}
-              className="btn-primary tnum w-full text-sm"
+              disabled={busy}
+              onClick={() => void run(() => buildMyWeekPlan())}
+              className="min-h-[44px] text-center text-xs font-bold text-ink underline"
             >
-              {busy
-                ? "Saving…"
-                : left > 0
-                  ? `Decide each card first · ${left} left`
-                  : "Save my decisions"}
+              {busy ? "Your coach is rebuilding the plan…" : "Something changed (new injury, busy week)? Rebuild this plan"}
             </button>
-            <p className="text-center text-xs font-medium text-muted">
-              Nothing changes until you decide each card.
-            </p>
-          </div>
-        </>
-      )}
+          ) : null}
+          <p className="text-center text-xs font-medium text-muted">
+            Day changes are for this week only. Your coach follows what you tell it and doesn&apos;t diagnose — if pain gets
+            worse, see a doctor or physio.
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

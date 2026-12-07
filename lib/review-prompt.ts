@@ -1,7 +1,7 @@
 // Weekly review prompt (Doc 02 §4). Pure builder. The AI proposes changes; it
 // never applies them — approval is a separate, user-driven step.
 
-export const REVIEW_SYSTEM_PROMPT = `You are Xclr reviewing a user's training week and proposing program adjustments. You PROPOSE only — nothing you output is applied automatically; the user approves each item.
+export const REVIEW_SYSTEM_PROMPT = `You are Xclr's coach. A training week just ended: review it and plan the coming week. You PROPOSE only — nothing you output is applied automatically; the user approves each change. The user chose a capable model so their week is genuinely adjusted from their notes and performance: don't just repeat last week when the data says otherwise.
 
 RULES (Doc 02 §4):
 - Progress an exercise ONLY if its top set hit the TOP of the rep range at or below the target RPE — ideally on two sets. Increment small: machine/total_kg +2.5kg; per_side_kg +2.5/side; assist_kg −2.5kg (LESS assist = progress).
@@ -15,11 +15,18 @@ RULES (Doc 02 §4):
 - Goals: decisions serve the MAIN goal; other goals listed are secondary. Physical work (a physical job) counts as training load — weigh it as fatigue and don't push gym volume up on top of it.
 - Respect any standing constraint in a coach_note (e.g. "increase only if the back feels good", "protect the wrist").
 - Every proposed item needs a short rationale in a warm coach voice (e.g. "You hit 4×10 at RPE 7 twice — room to load.").
-- You may propose changes to these fields only: suggested_load_value, prescribed_sets, rep_scheme, coach_note. Reference each exercise by its [ref] number. Only include items you actually want to change — an empty items list is a valid "hold everything" week.
-- old_value = the current value; new_value = your proposal (as text). summary = 1–2 sentences on the week.`;
+- items = lasting changes to an exercise in the program: suggested_load_value, prescribed_sets, rep_scheme, coach_note only. Reference each exercise by its [ref] number. Only include items you actually want to change.
+- day_plans = the coming week only (the program itself stays; the week after goes back to it unless you plan again). For a day that should be different this week, give its day number, a short new title, a one-line "what" ("Lower B + Easy Run → Easy walk + upper mobility"), a warm rationale, and the FULL list of exercises for that day (an empty list = rest day). Leave days you don't change out entirely.
+- INJURIES AND PAIN COME FIRST. Active injuries (listed) are hard limits until their end date: never include anything they say to avoid (running → no runs/jogging/sprints/jumping; leg_work → no squats, lunges, leg press, deadlifts, leg curls/extensions, calf raises, hip thrusts; jumping → no plyometrics; heavy_lifting → keep everything light; upper_body → no pressing, pulling or arm work). Also read the notes and skip reasons: "can't run", "sprained", "hurts" mean the same even if no injury is saved — plan around it this week and say so. Prefer gentle, pain-free options (walking on flat ground, upper body seated or supported, core that doesn't load the hurt area). Never diagnose; if something sounds serious, suggest seeing a doctor or physio in the rationale.
+- An injury that ended recently: bring that work back gradually (shorter, lighter) and say so.
+- Use exercise names from the user's library when one fits; otherwise a common clear name. Respect their equipment. Keep loads realistic from their logged sets; for a new exercise with no data, give load_value null and a note like "pick a weight that feels like RPE 7".
+- If the week was mostly skipped for a non-injury reason (busy), keep the plan steady and maybe shorter — don't pile on.
+- An empty items list and no day_plans is a valid "keep everything" week, but only when the data truly says so.
+- old_value = the current value; new_value = your proposal (as text). summary = 1–2 sentences on the week and what the coming week changes, in plain words.`;
 
 export type ReviewExercise = {
   ref: number;
+  day?: string; // "Day 2 · Lower A — Back-Friendly Legs (strength)"
   name: string;
   prescribed_sets: number | null;
   rep_scheme: string | null;
@@ -32,6 +39,13 @@ export type ReviewExercise = {
 };
 
 export type ReviewContext = {
+  // Health info (consent-gated): ongoing conditions and short-term injuries.
+  conditions?: { condition: string; notes: string | null; until: string | null; avoid: string[] }[];
+  ended_injuries?: { condition: string; ended: string }[]; // ended in the last 2 weeks
+  days?: { day: number; label: string; type: string | null }[]; // every program day (incl. rest)
+  library?: string[]; // the user's exercise names
+  equipment?: string[]; // equipment the user has
+  plan_week?: { starts: string; days_left: number } | null; // the week being planned
   goals_line?: string; // "main Lose fat; also Build muscle" (goalsLine)
   everyday?: string[]; // everyday activity labels, e.g. "Physical work (construction, lifting)"
   exercises: ReviewExercise[];
@@ -61,7 +75,33 @@ export function buildReviewUserMessage(ctx: ReviewContext): string {
   if (ctx.goals_line) lines.push(`Goals: ${ctx.goals_line}`);
   if (ctx.everyday && ctx.everyday.length) lines.push(`Everyday activity: ${ctx.everyday.join(", ")}`);
   if (ctx.goals_line || (ctx.everyday && ctx.everyday.length)) lines.push("");
+  if (ctx.days && ctx.days.length)
+    lines.push(
+      `Program days: ${ctx.days.map((d) => `Day ${d.day} = ${oneLine(d.label)}${d.type ? ` (${d.type})` : ""}`).join(" | ")}`
+    );
+  if (ctx.plan_week) lines.push(`Planning the week starting ${ctx.plan_week.starts}.`);
+  if (ctx.conditions && ctx.conditions.length)
+    lines.push(
+      `Health (from the user): ${ctx.conditions
+        .map(
+          (c) =>
+            `${oneLine(c.condition)}${c.notes ? ` — "${oneLine(c.notes)}"` : ""}${
+              c.until ? ` · SHORT-TERM until ${c.until}` : " · ongoing"
+            }${c.avoid.length ? ` · AVOID: ${c.avoid.join(", ")}` : ""}`
+        )
+        .join(" | ")}`
+    );
+  if (ctx.ended_injuries && ctx.ended_injuries.length)
+    lines.push(`Injuries that ended recently (ease back in): ${ctx.ended_injuries.map((c) => `${oneLine(c.condition)} (ended ${c.ended})`).join(" | ")}`);
+  if (ctx.equipment && ctx.equipment.length) lines.push(`Equipment: ${ctx.equipment.map(oneLine).join(", ")}`);
+  if (ctx.library && ctx.library.length) lines.push(`Exercise library: ${ctx.library.map(oneLine).join(", ")}`);
+  lines.push("");
+  let lastDay = "";
   for (const e of ctx.exercises) {
+    if (e.day && e.day !== lastDay) {
+      lines.push(`${e.day}:`);
+      lastDay = e.day;
+    }
     const prescribed = `${e.prescribed_sets ?? "?"}×${e.rep_scheme ?? "?"} @ ${
       e.suggested_load_value ?? "?"
     } ${e.suggested_load_type ?? ""} (target RPE ≤ ${e.target_rpe_high ?? "?"})`;
@@ -153,7 +193,7 @@ export function buildReviewUserMessage(ctx: ReviewContext): string {
         ]
       : []),
     "",
-    "Propose adjustments per the rules. Reference exercises by [ref]. Hold anything that isn't clearly ready to progress."
+    "Propose lasting items (by [ref]) and this-week day_plans per the rules. Injuries and pain notes first; hold loads that aren't clearly ready to progress."
   );
   return lines.join("\n");
 }

@@ -12,6 +12,8 @@ import { EditDay } from "./edit-day";
 import { AtHome } from "./at-home";
 import { AddActivity } from "./add-activity";
 import { getCurrentUser } from "@/lib/session";
+import { getPlanState } from "@/lib/weekly-plan";
+import { WeekPlanCard } from "@/components/app/week-plan-card";
 
 // "Get my coach's review" (generateWeeklyReview) can be invoked from this page
 // after starting a new week; route-segment maxDuration governs the Server
@@ -76,7 +78,7 @@ export default async function WorkoutTodayPage({
   // This week's list for the day ("This week only" edits win over the plan),
   // plus At home today + home equipment.
   const today = todayLocal(tz);
-  const [dayPlan, { data: homeRow }, { data: profileRow }] = await Promise.all([
+  const [dayPlan, { data: homeRow }, { data: profileRow }, planState] = await Promise.all([
     getDayPlan(supabase, user.id, status.program.id, day.id, status.weekStartedOn),
     supabase
       .from("at_home_days")
@@ -84,8 +86,20 @@ export default async function WorkoutTodayPage({
       .eq("user_id", user.id)
       .eq("local_date", today)
       .maybeSingle(),
-    supabase.from("profiles").select("home_equipment, equipment").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("home_equipment, equipment, health_data_consent_at").eq("id", user.id).maybeSingle(),
+    getPlanState(supabase, user.id, status.program.id, status.weekStartedOn),
   ]);
+  // The weekly coach plan card (top of Train): building / ready / missing.
+  const daysIn = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${status.weekStartedOn}T00:00:00Z`)) / 86_400_000);
+  const planMode: "auto" | "building" | "ready" | "manual" | null = status.weekEnded
+    ? "auto"
+    : planState.building
+      ? "building"
+      : planState.pending
+        ? "ready"
+        : !planState.any && status.week > 1 && daysIn <= 3
+          ? "manual"
+          : null;
   const atHome = !!homeRow;
   const equipmentSet = profileRow?.home_equipment != null;
   // Never set up yet → start from what they ticked at signup (not saved).
@@ -152,6 +166,14 @@ export default async function WorkoutTodayPage({
 
   return (
     <div className="space-y-3">
+      {planMode ? (
+        <WeekPlanCard
+          mode={planMode}
+          week={status.weekEnded ? status.week + 1 : status.week}
+          plan={planState.pending}
+          big
+        />
+      ) : null}
       {/* Week status — the one top band on this screen */}
       <section aria-label="This week" className="band grid grid-cols-3">
         <div className="band-edge px-3.5 py-3">
@@ -176,7 +198,7 @@ export default async function WorkoutTodayPage({
       </section>
       {status.weekEnded ? (
         <p className="px-1 text-sm font-medium text-muted">
-          Week {status.week} ended on {prettyDate(status.weekEndsOn)}. Pick how the new week starts.
+          Week {status.week} ended on {prettyDate(status.weekEndsOn)}.
         </p>
       ) : status.weekComplete ? (
         <p className="px-1 text-sm font-medium text-muted">
@@ -192,7 +214,8 @@ export default async function WorkoutTodayPage({
         </p>
       ) : null}
 
-      <NewWeek week={status.week} weekComplete={status.weekComplete} weekEnded={status.weekEnded} />
+      {/* Ending a week early (Repeat / Fresh) — a week that ended starts by itself, with a coach plan. */}
+      {!status.weekEnded ? <NewWeek week={status.week} weekComplete={status.weekComplete} /> : null}
 
       <UnsavedDrafts
         userId={user.id}
@@ -217,7 +240,7 @@ export default async function WorkoutTodayPage({
                   : null,
         }))}
         aside={
-          day.type !== "rest" ? (
+          day.type !== "rest" || dayPlan.weekEdit ? (
             <EditDay
               dayId={day.id}
               dayName={dayName}
@@ -254,12 +277,16 @@ export default async function WorkoutTodayPage({
           dayName={`Day ${day.day_index}`}
           skipId={day.skipId}
           skipNote={day.skipNote}
+          today={today}
+          hasConsent={profileRow?.health_data_consent_at != null}
         />
       ) : null}
 
       {day.type === "rest" || exercises.length === 0 ? (
         <p className="glass p-4 text-sm font-medium text-muted">
-          {day.type === "rest"
+          {day.type === "rest" && dayPlan.weekEdit
+            ? "Rest this week — your coach paused this day. Recover well."
+            : day.type === "rest"
             ? "Rest day — recover well. This counts too."
             : "No exercises prescribed for this day."}
         </p>

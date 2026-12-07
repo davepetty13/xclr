@@ -403,12 +403,18 @@ async function buildCoachContext(
   if (profile?.health_data_consent_at) {
     const { data: conds } = await supabase
       .from("medical_conditions")
-      .select("condition, notes")
+      .select("condition, notes, until, avoid")
       .eq("user_id", userId)
       .eq("active", true);
-    medical = (conds ?? []).map((c) =>
-      c.notes ? `${c.condition as string} (${c.notes as string})` : (c.condition as string)
-    );
+    // Short-term injuries count until their end date (then they drop out).
+    const today = new Date().toISOString().slice(0, 10);
+    medical = (conds ?? [])
+      .filter((c) => !c.until || (c.until as string) >= today)
+      .map((c) => {
+        const avoid = Array.isArray(c.avoid) ? (c.avoid as string[]) : [];
+        const base = c.notes ? `${c.condition as string} (${c.notes as string})` : (c.condition as string);
+        return c.until ? `${base} — short-term until ${c.until as string}${avoid.length ? `, avoid ${avoid.join(", ")}` : ""}` : base;
+      });
   }
 
   let programName: string | null = null;

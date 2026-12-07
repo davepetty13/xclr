@@ -2,7 +2,9 @@ import { dayEndMode } from "@/lib/goal-change";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { kgToLbs } from "@/lib/units";
-import { DEFAULT_TZ, localDate, prettyDate } from "@/lib/time";
+import { DEFAULT_TZ, addDays, localDate, prettyDate, todayLocal } from "@/lib/time";
+import { AVOID_OPTIONS } from "@/lib/injury";
+import { AddInjury } from "@/components/app/injury-prompt";
 import { ProfileBodyForm } from "@/components/app/profile-body-form";
 import { ProfileTrainingForm } from "@/components/app/profile-training-form";
 import { ProfileGoalsForm } from "@/components/app/profile-goals-form";
@@ -62,7 +64,7 @@ export default async function ProfilePage() {
   if (consentOn) {
     const { data: conds } = await supabase
       .from("medical_conditions")
-      .select("id, condition, notes, source, created_at")
+      .select("id, condition, notes, source, created_at, until, avoid")
       .eq("user_id", user.id)
       .eq("active", true)
       .order("created_at", { ascending: true });
@@ -73,7 +75,21 @@ export default async function ProfilePage() {
         id: c.id as string,
         condition: c.condition as string,
         notes: (c.notes as string | null) ?? null,
-        sourceLine: when ? `${src} · ${when}` : src,
+        // Short-term injuries say until when (or that they ended).
+        sourceLine: [
+          c.until
+            ? (c.until as string) >= todayLocal(tz)
+              ? `Short-term · until ${prettyDate(c.until as string)}${
+                  Array.isArray(c.avoid) && c.avoid.length
+                    ? ` · ${(c.avoid as string[]).map((a) => AVOID_OPTIONS.find((o) => o.value === a)?.label ?? a).join(", ")}`
+                    : ""
+                }`
+              : `Ended ${prettyDate(c.until as string)}`
+            : null,
+          when ? `${src} · ${when}` : src,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       };
     });
   }
@@ -142,6 +158,7 @@ export default async function ProfilePage() {
       />
 
       <ProfileHealth consentOn={consentOn} items={items} />
+      <AddInjury today={todayLocal(tz)} hasConsent={consentOn} defaultUntil={addDays(todayLocal(tz), 14)} />
 
       <ProfileSettingsForm
         initial={{

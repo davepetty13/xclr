@@ -2,7 +2,10 @@ import { formatLoad, type LoadType } from "@/lib/program-schema";
 import { createClient } from "@/lib/supabase/server";
 import { getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
-import { localDayStartISO, localDate, prettyDate } from "@/lib/time";
+import { addDays, localDayStartISO, localDate, prettyDate, todayLocal } from "@/lib/time";
+import { AddInjury } from "@/components/app/injury-prompt";
+import { parseDayEdits } from "@/lib/day-edits";
+import { readRecap } from "@/lib/weekly-plan";
 import { countPRs, type PrSet } from "@/lib/training";
 import { getCurrentUser } from "@/lib/session";
 import { loadShareContext, weekShare } from "@/lib/share-data";
@@ -12,6 +15,8 @@ import {
   type PendingProposal,
   type ReviewItem,
   type ReviewSummary,
+  type ReviewDay,
+  type ReviewInjury,
 } from "@/components/app/week-review";
 
 // generateWeeklyReview calls the Anthropic API (up to 8k output tokens plus
@@ -35,7 +40,7 @@ export default async function WorkoutReviewPage() {
   if (program && status) {
     const { data: prop, error: propError } = await supabase
       .from("progression_proposals")
-      .select("id, summary, week_start, created_at")
+      .select("id, summary, week_start, created_at, plan_week_start, recap")
       .eq("user_id", user.id)
       .eq("program_id", program.id)
       .eq("status", "pending")
@@ -105,6 +110,35 @@ export default async function WorkoutReviewPage() {
         };
       });
 
+      // Whole days the coach planned for the coming week (this week only).
+      const { data: pdays } = await supabase
+        .from("proposal_days")
+        .select("id, program_day_id, label, what, rationale, edits")
+        .eq("user_id", user.id)
+        .eq("proposal_id", prop.id as string);
+      const dayIdx = new Map(status.days.map((d) => [d.id, d.day_index]));
+      const reviewDays: ReviewDay[] = (pdays ?? [])
+        .map((d) => {
+          const items = parseDayEdits(d.edits);
+          return {
+            id: d.id as string,
+            dayIndex: dayIdx.get(d.program_day_id as string) ?? 0,
+            label: (d.label as string | null) ?? null,
+            what: (d.what as string | null) ?? "",
+            rationale: (d.rationale as string | null) ?? "",
+            exercises: items.map((it) => {
+              const rx = [
+                it.prescribed_sets && it.rep_scheme ? `${it.prescribed_sets}×${it.rep_scheme}` : it.rep_scheme,
+                formatLoad(it.suggested_load_value, it.suggested_load_type),
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return rx ? `${it.name} (${rx})` : it.name;
+            }),
+          };
+        })
+        .sort((a, b) => a.dayIndex - b.dayIndex);
+
       // Was this review for the week still in progress, or one already behind us?
       const reviewedStart = (prop.week_start as string | null) ?? status.weekStartedOn;
       const currentWeek = reviewedStart === status.weekStartedOn;
@@ -117,6 +151,9 @@ export default async function WorkoutReviewPage() {
         id: prop.id as string,
         summary: (prop.summary as string | null) ?? "",
         items: reviewItems,
+        days: reviewDays,
+        recap: readRecap(prop.recap),
+        planWeek: (prop.plan_week_start as string | null) ?? null,
         currentWeek,
         preparedOn: prop.created_at
           ? prettyDate(localDate(tz, new Date(prop.created_at as string)))
@@ -175,6 +212,27 @@ export default async function WorkoutReviewPage() {
     };
   }
 
+  // Short-term injuries the plan follows (health info: only with consent).
+  let injuries: ReviewInjury[] = [];
+  const { data: consentRow } = await supabase.from("profiles").select("health_data_consent_at").eq("id", user.id).maybeSingle();
+  if (consentRow?.health_data_consent_at) {
+    const today = todayLocal(tz);
+    const { data: inj } = await supabase
+      .from("medical_conditions")
+      .select("id, condition, until, avoid, active")
+      .eq("user_id", user.id)
+      .not("until", "is", null)
+      .gte("until", today);
+    injuries = (inj ?? [])
+      .filter((i) => i.active !== false)
+      .map((i) => ({
+        id: i.id as string,
+        label: String(i.condition),
+        until: i.until as string,
+        avoid: Array.isArray(i.avoid) ? (i.avoid as unknown[]).filter((x): x is string => typeof x === "string") : [],
+      }));
+  }
+
   // "Share my week": card numbers from this week's own rows (plain data).
   const share = status ? weekShare(await loadShareContext(supabase, user.id)) : null;
 
@@ -186,7 +244,16 @@ export default async function WorkoutReviewPage() {
         weekComplete={status?.weekComplete ?? false}
         summary={summary}
         loadError={loadError}
+        injuries={injuries}
+        today={todayLocal(tz)}
       />
+      {!injuries.length ? (
+        <AddInjury
+          today={todayLocal(tz)}
+          hasConsent={!!consentRow?.health_data_consent_at}
+          defaultUntil={addDays(todayLocal(tz), 14)}
+        />
+      ) : null}
       {share ? (
         <ShareButton
           bundle={share}

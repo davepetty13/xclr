@@ -132,7 +132,7 @@ export async function getWeekStatus(
   const weekStartISO = localDayStartISO(weekStartedOn, tz);
 
   // Days, this week's sessions and skips at the same time.
-  const [{ data: dayRows }, { data: sessions }, { data: skipRows }] = await Promise.all([
+  const [{ data: dayRows }, { data: sessions }, { data: skipRows }, { data: weekEdits }] = await Promise.all([
     supabase
       .from("program_days")
       .select("id, day_index, label, type")
@@ -151,7 +151,20 @@ export async function getWeekStatus(
       .eq("user_id", userId)
       .eq("program_id", program.id)
       .eq("week_started_on", weekStartedOn),
+    // Coach-planned / edited days this week: a new title, or [] = rest this week.
+    supabase
+      .from("day_edits")
+      .select("program_day_id, edits, label")
+      .eq("user_id", userId)
+      .eq("program_id", program.id)
+      .eq("week_started_on", weekStartedOn),
   ]);
+  const editByDay = new Map<string, { rest: boolean; label: string | null }>();
+  for (const e of weekEdits ?? [])
+    editByDay.set(e.program_day_id as string, {
+      rest: Array.isArray(e.edits) && e.edits.length === 0,
+      label: (e.label as string | null) ?? null,
+    });
   const skipByDay = new Map<string, { id: string; note: string | null }>();
   for (const k of skipRows ?? [])
     skipByDay.set(k.program_day_id as string, { id: k.id as string, note: (k.note as string | null) ?? null });
@@ -163,13 +176,16 @@ export async function getWeekStatus(
     if (id && dayIds.has(id)) doneIds.add(id);
   }
 
-  const base = rows.map((d) => ({
-    id: d.id as string,
-    day_index: d.day_index as number,
-    label: (d.label as string | null) ?? null,
-    type: (d.type as string | null) ?? null,
-    done: doneIds.has(d.id as string),
-  }));
+  const base = rows.map((d) => {
+    const ed = editByDay.get(d.id as string);
+    return {
+      id: d.id as string,
+      day_index: d.day_index as number,
+      label: ed?.label ?? ((d.label as string | null) ?? null),
+      type: ed?.rest ? "rest" : ((d.type as string | null) ?? null),
+      done: doneIds.has(d.id as string),
+    };
+  });
 
   // Fit the plan into the days left before Sunday (Thursday start → 4 days).
   const weekEndsOn = weekEndFor(weekStartedOn);

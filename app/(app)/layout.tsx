@@ -19,9 +19,16 @@ export default async function AppLayout({
   if (!user) redirect("/login");
 
   // Both checks at once instead of one after the other.
-  const [{ data: profile }, hasProgram] = await Promise.all([
+  const [{ data: profile }, hasProgram, { count: planWaiting }] = await Promise.all([
     supabase.from("profiles").select("display_name, height_cm, privacy_accepted_at").eq("id", user.id).single(),
     hasActiveProgram(supabase, user.id),
+    // A weekly coach plan waiting for approval → dot on the Train tab.
+    supabase
+      .from("progression_proposals")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("status", "pending")
+      .not("plan_week_start", "is", null),
   ]);
 
   // Privacy welcome once, before onboarding (migration 010). Membership itself
@@ -35,7 +42,7 @@ export default async function AppLayout({
     // (h-20 + safe area) so the last content and the chat composer clear it.
     <div className="mx-auto min-h-screen w-full max-w-md pb-[calc(5rem+env(safe-area-inset-bottom))]">
       {children}
-      <BottomNav />
+      <BottomNav trainDot={(planWaiting ?? 0) > 0} />
       <ServiceWorkerRegister />
     </div>
   );
