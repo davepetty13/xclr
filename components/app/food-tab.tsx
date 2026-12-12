@@ -7,6 +7,7 @@ import {
   removeFoodLog,
   quickAddFromLibrary,
 } from "@/app/(app)/food/actions";
+import { BarcodeScanner } from "@/components/app/barcode-scanner";
 
 type FoodRow = {
   id: string;
@@ -38,6 +39,7 @@ export function FoodTab({
   calTarget,
   proteinTarget,
   loadError = false,
+  userId,
 }: {
   foods: FoodRow[];
   library: LibRow[];
@@ -45,6 +47,7 @@ export function FoodTab({
   calTarget: number;
   proteinTarget: number;
   loadError?: boolean;
+  userId: string;
 }) {
   const router = useRouter();
   const [meal, setMeal] = useState<string>("lunch");
@@ -111,6 +114,8 @@ export function FoodTab({
           {error}
         </p>
       ) : null}
+
+      <BarcodeScanner userId={userId} meal={meal} />
 
       {library.length ? (
         <label className="glass flex min-h-[44px] items-center gap-2 !rounded-[14px] px-3 text-muted">

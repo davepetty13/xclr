@@ -43,6 +43,7 @@ export default async function FoodPage() {
 
   return (
     <FoodTab
+      userId={user.id}
       dateLabel={dateLabel}
       loadError={!!foodsError}
       calTarget={Number(profile?.daily_calorie_target) || 2200}

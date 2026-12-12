@@ -29,7 +29,7 @@ const MAX_EDGE = 1280;
 // Resize to ≤1280px on the long edge and re-encode as JPEG 0.8 via canvas.
 // Re-encoding drops all EXIF (incl. GPS location); the <img> decode applies the
 // EXIF orientation first, so the picture stays upright.
-async function toSmallJpeg(file: File): Promise<Blob> {
+export async function toSmallJpeg(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
