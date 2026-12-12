@@ -1,6 +1,8 @@
 "use server";
 
+import { createHmac, timingSafeEqual } from "crypto";
 import { revalidatePath } from "next/cache";
+import { OWNER_USER_ID } from "@/lib/owner";
 import type Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -15,6 +17,7 @@ import {
   cleanCode,
   cleanProduct,
   fromOpenFoodFacts,
+  validCheckDigit,
   type ScannedProduct,
 } from "@/lib/barcode";
 
@@ -37,6 +40,26 @@ async function me() {
 }
 
 const n = (v: unknown) => (v == null ? null : Number(v));
+
+// A label read is signed by the server, so only numbers Xclr itself read from
+// a photo (and the user didn't change) can be shared with the group.
+function labelSig(p: ScannedProduct): string {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+  const payload = [p.code, p.name, p.kcal, p.protein_g, p.carbs_g, p.fat_g, p.serving ?? ""].join("|");
+  return createHmac("sha256", `xclr-label:${key}`).update(payload).digest("hex");
+}
+function sigOk(p: ScannedProduct, sig: unknown): boolean {
+  if (typeof sig !== "string" || !/^[0-9a-f]{64}$/.test(sig)) return false;
+  const a = Buffer.from(labelSig(p), "hex");
+  const b = Buffer.from(sig, "hex");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// Service-role writes skip RLS, so check membership here too (not only in middleware).
+async function isMember(supabase: ReturnType<typeof createClient>): Promise<boolean> {
+  const { data, error } = await supabase.rpc("is_member");
+  return !error && data === true;
+}
 
 export async function lookupBarcode(raw: string): Promise<Lookup> {
   const { supabase, user } = await me();
@@ -110,7 +133,7 @@ export async function lookupBarcode(raw: string): Promise<Lookup> {
   } catch (e) {
     console.error(`[barcode] open food facts lookup failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (product) {
+  if (product && (await isMember(supabase))) {
     // Remember it so the next scan (anyone's) skips the outside lookup.
     const { error } = await createAdminClient()
       .from("barcode_foods")
@@ -139,7 +162,7 @@ export async function lookupBarcode(raw: string): Promise<Lookup> {
 export async function readNutritionLabel(
   storagePath: string,
   rawCode: string
-): Promise<{ ok: true; product: ScannedProduct } | { ok: false; error: string }> {
+): Promise<{ ok: true; product: ScannedProduct; sig: string } | { ok: false; error: string }> {
   const { supabase, user } = await me();
   if (!user) return { ok: false, error: "You're signed out." };
   if (typeof storagePath !== "string" || !new RegExp(`^${user.id}/[0-9a-f-]{36}\\.jpg$`).test(storagePath))
@@ -179,7 +202,7 @@ export async function readNutritionLabel(
     return { ok: false, error: `${d.needs_clarification.trim().slice(0, 200)} Try another photo of the label.` };
   const product = cleanProduct(code, d, "label");
   if (!product) return { ok: false, error: "Couldn't read the calories on that label. Try a closer, straighter photo." };
-  return { ok: true, product };
+  return { ok: true, product, sig: labelSig(product) };
 }
 
 // Add the scanned food to today's log, remember it in my library (with the
@@ -192,6 +215,7 @@ export async function logScannedFood(input: {
   servings: number;
   meal: string | null;
   edited: boolean;
+  sig?: string;
 }): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   const { supabase, user } = await me();
   if (!user) return { ok: false, error: "You're signed out." };
@@ -259,10 +283,13 @@ export async function logScannedFood(input: {
     await supabase.from("food_library").insert({ user_id: user.id, name, ...libRow, times_logged: 1 });
   }
 
-  // A product nobody had: save its facts for the next scan. Edits to a known
-  // product stay in the user's own library only.
+  // Share with the group only numbers Xclr read from a label itself (signed,
+  // unchanged) for a valid barcode nobody had yet. Typed or edited numbers stay
+  // in the user's own library. The owner's corrections replace shared facts.
   let shared = false;
-  if (src === "label" || src === "manual") {
+  const isOwner = user.id === OWNER_USER_ID;
+  const fromLabel = src === "label" && !input.edited && sigOk(p, input.sig);
+  if ((fromLabel || (isOwner && input.edited)) && validCheckDigit(code) && (await isMember(supabase))) {
     const { data: ins, error: shErr } = await createAdminClient()
       .from("barcode_foods")
       .upsert(
@@ -276,10 +303,10 @@ export async function logScannedFood(input: {
           protein_g: p.protein_g,
           carbs_g: p.carbs_g,
           fat_g: p.fat_g,
-          source: src === "label" ? "label" : "manual",
-          created_by: user.id,
+          source: fromLabel ? "label" : "manual",
+          updated_at: new Date().toISOString(),
         },
-        { onConflict: "code", ignoreDuplicates: true }
+        { onConflict: "code", ignoreDuplicates: !isOwner }
       )
       .select("code");
     if (shErr) console.error(`[barcode] share failed: ${shErr.message}`);

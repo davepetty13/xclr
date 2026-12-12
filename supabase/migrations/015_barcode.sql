@@ -11,7 +11,8 @@
 
 -- ============================================================
 -- barcode_foods: shared product facts. Read by signed-in members; written
--- only by the server (service role) after checking the numbers.
+-- only by the server (service role): numbers from Open Food Facts, or from a
+-- label photo Xclr itself read (signed, unedited). No "who added it" column.
 -- ============================================================
 create table if not exists barcode_foods (
   code text primary key check (code ~ '^[0-9]{8,14}$'),
@@ -24,7 +25,6 @@ create table if not exists barcode_foods (
   carbs_g numeric check (carbs_g is null or carbs_g between 0 and 1000),
   fat_g numeric check (fat_g is null or fat_g between 0 and 500),
   source text not null check (source in ('open_food_facts', 'label', 'manual')),
-  created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

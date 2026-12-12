@@ -5,6 +5,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 //   - the crons (app/api/cron/photo-cleanup, app/api/cron/notify,
 //     app/api/cron/weekly-plan)
 //   - "Your Week N plan is ready" bell + push (lib/weekly-plan.ts notifyPlanReady)
+//   - product facts into barcode_foods (app/(app)/food/scan-actions.ts) —
+//     never anyone's food log
 //   - the health sync endpoint (app/api/health/sync), after it has matched
 //     the sync-link token to exactly one user
 //   - saving a push subscription (one device endpoint can only belong to one

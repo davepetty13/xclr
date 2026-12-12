@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { lookupBarcode, logScannedFood, readNutritionLabel } from "@/app/(app)/food/scan-actions";
 import { toSmallJpeg } from "@/components/app/photo-reader";
 import { SERVING_STEPS, cleanCode, type ScannedProduct } from "@/lib/barcode";
+import { useFocusTrap } from "@/components/app/a11y";
 
 // Food → Scan barcode. Camera scans by itself (EAN/UPC); found products show
 // their numbers; a new product asks for one photo of the Nutrition Facts.
@@ -42,15 +43,25 @@ const SOURCE_LINE: Record<ScannedProduct["source"], string> = {
 
 export function BarcodeScanner({ userId, meal: mealIn }: { userId: string; meal: string }) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="btn-primary flex w-full items-center justify-center gap-2 text-sm">
+      <button ref={triggerRef} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className="btn-primary flex w-full items-center justify-center gap-2 text-sm">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
           <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8" />
         </svg>
         Scan barcode
       </button>
-      {open ? <ScannerFlow userId={userId} mealIn={mealIn} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <ScannerFlow
+          userId={userId}
+          mealIn={mealIn}
+          onClose={() => {
+            setOpen(false);
+            setTimeout(() => triggerRef.current?.focus(), 0);
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -59,6 +70,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
   const router = useRouter();
   const headingId = useId();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const [stage, setStage] = useState<Stage>("camera");
   const [code, setCode] = useState("");
@@ -66,6 +78,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
   const [camError, setCamError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [product, setProduct] = useState<ScannedProduct | null>(null);
+  const [sig, setSig] = useState<string | undefined>(undefined);
   const [draft, setDraft] = useState<Draft>(toDraft(null));
   const [editing, setEditing] = useState(false);
   const [servings, setServings] = useState(1);
@@ -120,8 +133,32 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
 
   useEffect(() => () => stopCamera(), []);
 
+  // Focus inside, Escape closes, no page scroll behind. Focus moves to the
+  // dialog itself whenever the screen changes (camera ↔ sheet).
+  useFocusTrap(dialogRef, true);
+  useEffect(() => {
+    dialogRef.current?.focus();
+  }, [stage, done]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        stopCamera();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function find(c: string) {
     setCode(c);
+    setSig(undefined);
     setError(null);
     setStage("looking");
     try {
@@ -162,6 +199,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
         return;
       }
       setProduct(r.product);
+      setSig(r.sig);
       setDraft(toDraft(r.product));
       setEditing(true); // a label read is always checked by the user
       setServings(1);
@@ -173,6 +211,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
   }
 
   function typeMyself() {
+    setSig(undefined);
     setProduct({ code, name: "", brand: null, serving: null, serving_g: null, kcal: null, protein_g: null, carbs_g: null, fat_g: null, source: "manual" });
     setDraft(toDraft(null));
     setEditing(true);
@@ -205,6 +244,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
         servings,
         meal,
         edited,
+        sig,
       });
       if (!r.ok) setError(r.error);
       else {
@@ -231,17 +271,24 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
 
   if (typeof document === "undefined") return null;
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-labelledby={headingId} className="fixed inset-0 z-40 bg-ink">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={headingId}
+      className={`fixed inset-0 z-40 outline-none ${stage === "camera" || stage === "looking" ? "bg-ink" : ""}`}
+    >
       {/* Camera stays behind everything while scanning */}
       {stage === "camera" || stage === "looking" ? (
         <div className="absolute inset-0 flex flex-col text-paper">
           <video ref={videoRef} muted playsInline className="absolute inset-0 h-full w-full object-cover" />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-[36%] h-40 rounded-[22px] border-[3px] border-paper shadow-[0_0_0_999px_rgba(0,0,0,0.45)]">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-[36%] h-40 rounded-[22px] border-[3px] border-paper shadow-[0_0_0_999px_var(--scrim)]">
             <span className="absolute inset-x-4 top-1/2 h-0.5 bg-ember" />
           </div>
           <div className="relative flex items-center justify-between px-4 pt-[calc(14px+env(safe-area-inset-top))]">
-            <button type="button" onClick={close} aria-label="Close scanner" className="btn-ghost-on-dark !min-h-[44px] h-11 w-11 !px-0 text-lg">
-              ✕
+            <button type="button" onClick={close} aria-label="Close scanner" className="btn-ghost-on-dark !min-h-[44px] h-11 w-11 !px-0">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
             <h2 id={headingId} className="text-[15px] font-bold">
               Scan barcode
@@ -252,7 +299,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
             {stage === "looking" ? "Looking it up…" : camError ?? "Point at the barcode — it scans by itself"}
           </p>
           {error ? (
-            <p role="alert" className="relative mx-6 mt-2 text-center text-xs font-semibold text-ember-on-dark">
+            <p role="alert" className="relative mx-6 mt-2 rounded-control bg-paper px-3 py-2 text-center text-xs font-semibold text-ember-text">
               {error}
             </p>
           ) : null}
@@ -353,7 +400,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
                     <p className="mt-0.5 text-[11px] font-semibold text-muted">{SOURCE_LINE[product.source]}</p>
                   </div>
                   <button type="button" onClick={close} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-segment text-ink">
-                    ✕
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
                   </button>
                 </div>
 
