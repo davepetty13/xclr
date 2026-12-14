@@ -67,6 +67,8 @@ export function LogSession({
   // Both are part of the draft, so coming back to Train reopens where you were.
   const [active, setActive] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
+  // "Same for sets 2–3": how many sets to fill with the same numbers (null = all left).
+  const [multiN, setMultiN] = useState<number | null>(null);
 
   // Draft survives a mobile reload / tab switch until the session is submitted.
   const draftKey = `xclr-draft-workout-${userId}-${dayId}`;
@@ -288,6 +290,17 @@ export function LogSession({
     const loadEmpty = c.load.trim() === "";
     // A timed set needs minutes: typed, or the planned ones via the button.
     const needsMinutes = timed && loadEmpty;
+    // Sets from this one on that aren't logged yet — "Same for sets 2–3" fills
+    // them with these numbers. Each is still saved as its own set.
+    const open: number[] = [];
+    for (let j = i; j < count; j++) if (j === i || !isLogged(ex.rowKey, j)) open.push(j);
+    const filled = timed ? !loadEmpty : c.reps.trim() !== "" || !loadEmpty;
+    const n = Math.min(multiN ?? open.length, open.length);
+    const fill = open.slice(0, n);
+    const allSets = i === 0 && fill.length === count;
+    const multiLabel = allSets
+      ? `Same for all ${count} sets`
+      : `Same for sets ${fill[0] + 1}–${fill[fill.length - 1] + 1}`;
     return (
       <div className="flex flex-col gap-2 rounded-tile bg-field p-3">
         <p className="text-xs font-bold text-ink">Set {i + 1}</p>
@@ -339,11 +352,58 @@ export function LogSession({
         <button
           type="button"
           disabled={needsMinutes}
-          onClick={() => setEditing(null)}
+          onClick={() => {
+            setEditing(null);
+            setMultiN(null);
+          }}
           className="btn-primary btn-primary-green w-full text-[13px] disabled:opacity-55"
         >
           Done with set {i + 1}
         </button>
+        {open.length >= 2 ? (
+          <>
+            <button
+              type="button"
+              disabled={!filled || fill.length < 2}
+              onClick={() => {
+                const copy = { ...c };
+                setCells((cur) => {
+                  const next = { ...cur };
+                  for (const j of fill) next[key(ex.rowKey, j)] = { ...copy };
+                  return next;
+                });
+                setEditing(null);
+                setMultiN(null);
+              }}
+              className="btn-secondary w-full border-2 border-ink text-[13px] disabled:opacity-55"
+            >
+              {multiLabel} ×{fill.length}
+            </button>
+            <div role="group" aria-label="How many sets to log like this" className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-0.5 text-[11px] font-bold text-muted">Sets</span>
+              {open.map((_, k) => {
+                const v = k + 1;
+                const on = v === fill.length;
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setMultiN(v)}
+                    className={`tnum min-h-[44px] min-w-[44px] rounded-control px-2 text-[13px] font-bold ${on ? "bg-ink text-paper" : "bg-segment text-ink"}`}
+                  >
+                    ×{v}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted">
+              {filled
+                ? `Logs ${fill.length} sets of ${[timed ? `${c.load.trim()} min` : !loadEmpty ? `${c.load.trim()} ${unit}` : "", c.reps.trim() && `× ${c.reps.trim()}`, c.rpe.trim() && `@ RPE ${c.rpe.trim()}`].filter(Boolean).join(" ")} in one tap. Stopped early? Pick fewer.`
+                : "Fill in this set, then log the rest the same in one tap."}
+            </p>
+          </>
+        ) : null}
       </div>
     );
   };
@@ -389,7 +449,10 @@ export function LogSession({
               <button
                 key={i}
                 type="button"
-                onClick={() => setEditing(i)}
+                onClick={() => {
+                  setEditing(i);
+                  setMultiN(null);
+                }}
                 aria-label={`Edit set ${i + 1}: ${[load, c.reps && `${c.reps} reps`, c.rpe && `RPE ${c.rpe}`].filter(Boolean).join(", ")}`}
                 className="tnum min-h-[44px] rounded-[8px] bg-green-soft px-2.5 font-display text-xs font-bold text-green"
               >
@@ -401,7 +464,10 @@ export function LogSession({
           {editing == null && nextEmpty !== -1 ? (
             <button
               type="button"
-              onClick={() => setEditing(nextEmpty)}
+              onClick={() => {
+                setEditing(nextEmpty);
+                setMultiN(null);
+              }}
               className="min-h-[44px] rounded-[8px] border border-dashed border-muted bg-transparent px-3 text-xs font-bold text-ink"
             >
               + Set {nextEmpty + 1}
