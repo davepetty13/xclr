@@ -305,6 +305,30 @@ export async function applyProposal(
       failedItems++;
     } else appliedItems++;
   }
+  // "Ask the coach again": a second approved plan for the same week replaces
+  // the first one's day changes (days it doesn't mention go back to normal).
+  const replanWeek = (prop.plan_week_start as string | null) ?? null;
+  if (replanWeek) {
+    const { data: prior } = await supabase
+      .from("progression_proposals")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("program_id", prop.program_id as string)
+      .eq("plan_week_start", replanWeek)
+      .eq("status", "approved")
+      .neq("id", proposalId)
+      .limit(1);
+    if (prior && prior.length) {
+      const { error: clrErr } = await supabase
+        .from("day_edits")
+        .delete()
+        .eq("user_id", user.id)
+        .eq("program_id", prop.program_id as string)
+        .eq("week_started_on", replanWeek)
+        .eq("source", "coach");
+      if (clrErr) console.error(`[applyProposal] clear old coach days: ${clrErr.message}`);
+    }
+  }
   // Coach-planned days → "this week only" day edits for the planned week. Only
   // while that week is still the current one (a plan for an old week is stale).
   const wantedDays = new Set(Array.isArray(approvedDayIds) ? approvedDayIds.filter((x) => typeof x === "string") : []);

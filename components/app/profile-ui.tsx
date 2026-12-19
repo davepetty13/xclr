@@ -72,11 +72,13 @@ export function Chip({
   );
 }
 
-export function ChipGroup({ label, children }: { label: string; children: ReactNode }) {
+export function ChipGroup({ label, children, radio = false }: { label: string; children: ReactNode; radio?: boolean }) {
   return (
     <fieldset>
       <legend className="mb-1.5 block text-sm font-semibold text-ink">{label}</legend>
-      <div className="flex flex-wrap gap-2">{children}</div>
+      <div role={radio ? "radiogroup" : undefined} className="flex flex-wrap gap-2">
+        {children}
+      </div>
     </fieldset>
   );
 }

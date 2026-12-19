@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { formatLoad, type LoadType } from "@/lib/program-schema";
 import { createClient } from "@/lib/supabase/server";
 import { getWeekStatus } from "@/lib/programs";
@@ -254,6 +255,9 @@ export default async function WorkoutReviewPage() {
           defaultUntil={addDays(todayLocal(tz), 14)}
         />
       ) : null}
+      <Link href="/profile/notebook" className="btn-secondary flex w-full items-center justify-center text-sm">
+        Open your coach notebook
+      </Link>
       {share ? (
         <ShareButton
           bundle={share}

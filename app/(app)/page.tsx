@@ -15,6 +15,8 @@ import { fmtSleep, toHealthDay } from "@/lib/health";
 import { AutoTour } from "@/components/app/tour-launchers";
 import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
+import { dueInjuryCheck, loadNotebook } from "@/lib/coach-notebook";
+import { InjuryCheckCard } from "@/components/app/coach-notebook";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -155,7 +157,7 @@ export default async function TodayPage() {
           : planState?.failed
             ? "manual"
             : null;
-  const [exerciseCount, atHomeToday, { data: sleepRows }] = await Promise.all([
+  const [exerciseCount, atHomeToday, { data: sleepRows }, notebook] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
       : Promise.resolve(0),
@@ -174,7 +176,9 @@ export default async function TodayPage() {
       .eq("user_id", user.id)
       .gte("slept_on", sleepFrom)
       .lte("slept_on", today),
+    loadNotebook(supabase, user.id, today),
   ]);
+  const injuryCheck = dueInjuryCheck(notebook);
   let sleepVals = (sleepRows ?? [])
     .map((s) => Number(s.duration_min))
     .filter((n) => Number.isFinite(n) && n > 0);
@@ -286,6 +290,7 @@ export default async function TodayPage() {
           failed={planState?.failed ?? false}
         />
       ) : null}
+      {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
 
       {/* The one top band: calories left today */}
       <section aria-label="Calories today" className="band">

@@ -133,6 +133,8 @@ export async function saveDayEdits(
         program_day_id: programDayId,
         week_started_on: status.weekStartedOn,
         edits: items,
+        // Your own edit, even on a day the coach planned (the review must see it).
+        source: "user",
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,program_day_id,week_started_on" }

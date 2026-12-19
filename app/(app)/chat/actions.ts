@@ -1,5 +1,6 @@
 "use server";
 
+import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { createClient } from "@/lib/supabase/server";
 import { AI_BUDGET_SECONDS, MODELS } from "@/lib/anthropic";
 import { createMessage, deadlineAfter } from "@/lib/ai-call";
@@ -398,24 +399,10 @@ async function buildCoachContext(
     .limit(7);
   const weightToday = (recentWeights ?? []).find((w) => w.measured_on === win.date)?.kg ?? null;
 
-  // Medical context only with consent (never sent to the AI otherwise).
-  let medical: string[] = [];
-  if (profile?.health_data_consent_at) {
-    const { data: conds } = await supabase
-      .from("medical_conditions")
-      .select("condition, notes, until, avoid")
-      .eq("user_id", userId)
-      .eq("active", true);
-    // Short-term injuries count until their end date (then they drop out).
-    const today = new Date().toISOString().slice(0, 10);
-    medical = (conds ?? [])
-      .filter((c) => !c.until || (c.until as string) >= today)
-      .map((c) => {
-        const avoid = Array.isArray(c.avoid) ? (c.avoid as string[]) : [];
-        const base = c.notes ? `${c.condition as string} (${c.notes as string})` : (c.condition as string);
-        return c.until ? `${base} — short-term until ${c.until as string}${avoid.length ? `, avoid ${avoid.join(", ")}` : ""}` : base;
-      });
-  }
+  // The coach notebook: injuries with end dates + health (only with consent),
+  // preferences and life facts. Read every turn instead of old chats.
+  const nbText = notebookText(await loadNotebook(supabase, userId, win.date));
+  const medical: string[] = nbText ? [nbText] : [];
 
   let programName: string | null = null;
   let prescriptions: CoachContext["prescriptions"] = [];
@@ -931,6 +918,8 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
             notes: h.notes,
             action: h.action,
             status: "pending",
+            weeks: h.weeks ?? null,
+            avoid: h.avoid ?? [],
           });
           justLogged.push(`proposed a health note "${h.condition}" (waiting for approval)`);
           lines.push(

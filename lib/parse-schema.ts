@@ -52,10 +52,13 @@ export const HEALTH_ACTIONS = ["add", "update", "resolve"] as const;
 export type HealthAction = (typeof HEALTH_ACTIONS)[number];
 
 export type ParsedGoalChange = { goal: Goal; goal_weight_kg: number | null };
+export const AVOID_KEYS = ["running", "leg_work", "jumping", "heavy_lifting", "upper_body"] as const;
 export type ParsedHealthUpdate = {
   condition: string;
   notes: string | null;
   action: HealthAction;
+  weeks?: number | null; // only a duration the USER stated ("a month" = 4)
+  avoid?: string[]; // what they said they can't do
 };
 
 export type ParsedInput = {
@@ -159,8 +162,10 @@ export const PARSE_JSON_SCHEMA = {
         condition: { type: "string" },
         notes: { type: ["string", "null"] },
         action: { type: "string", enum: [...HEALTH_ACTIONS] },
+        weeks: { type: ["number", "null"] },
+        avoid: { type: "array", items: { type: "string", enum: [...AVOID_KEYS] } },
       },
-      required: ["condition", "notes", "action"],
+      required: ["condition", "notes", "action", "weeks", "avoid"],
     },
     correction: {
       type: ["object", "null"],
@@ -312,6 +317,10 @@ export function normalizeParse(input: unknown): ParsedInput {
         condition: condition.slice(0, 200),
         notes: str(h.notes)?.slice(0, 1000) ?? null,
         action: action && HEALTH_ACTIONS.includes(action as HealthAction) ? (action as HealthAction) : "add",
+        weeks: typeof h.weeks === "number" && h.weeks >= 0.5 && h.weeks <= 52 ? Math.round(h.weeks * 2) / 2 : null,
+        avoid: Array.isArray(h.avoid)
+          ? Array.from(new Set(h.avoid.filter((a): a is string => typeof a === "string" && (AVOID_KEYS as readonly string[]).includes(a))))
+          : [],
       };
   }
 

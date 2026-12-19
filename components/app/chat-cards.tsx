@@ -1,5 +1,6 @@
 "use client";
 
+import { AVOID_TEXT } from "@/lib/coach-notebook";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -520,33 +521,108 @@ function GoalCardView({
   );
 }
 
-function HealthCardView({ card, cref }: { card: Extract<ChatCard, { kind: "health" }>; cref: CardRef | null }) {
+function HealthCardView({
+  card,
+  cref,
+  today,
+}: {
+  card: Extract<ChatCard, { kind: "health" }>;
+  cref: CardRef | null;
+  today: string;
+}) {
   const [status, setStatus] = useState(card.status);
   const { busy, error, run } = useAction();
-  const verb = card.action === "resolve" ? "Mark as resolved" : card.action === "update" ? "Update note" : "New note";
+  const resolve = card.action === "resolve";
+  // Injury-like (something to leave out, or a time the user mentioned): the
+  // USER picks how long — the coach never decides.
+  const injury = !resolve && (!!card.weeks || !!(card.avoid && card.avoid.length));
+  const [weeks, setWeeks] = useState<number | "date" | "ongoing" | null>(null);
+  const [date, setDate] = useState(addDays(today, 28));
+  const until = weeks === "date" ? date : typeof weeks === "number" ? addDays(today, weeks * 7) : null;
+  const verb = resolve ? "Healed" : card.action === "update" ? "Update" : injury ? "Injury" : "New note";
   return (
-    <section aria-label="Health note proposal" className={CARD}>
+    <section aria-label="Coach notebook proposal" className={CARD}>
       <div className="flex items-center justify-between gap-2">
-        <span className={TITLE}>
+        <span className={TITLE} role={status === "pending" ? undefined : "status"}>
           {status === "approved"
-            ? "Saved to your health notes"
+            ? resolve
+              ? "Marked as healed"
+              : "Saved to your coach notebook"
             : status === "rejected"
               ? "Not saved"
-              : "Save to health notes?"}
+              : resolve
+                ? "Mark this as healed?"
+                : "Save to your coach notebook?"}
         </span>
         <span className="mark mark-neutral">{verb}</span>
       </div>
       <p className="text-sm font-bold text-ink">{card.condition}</p>
       {card.notes ? <p className="text-[13px] text-muted">{card.notes}</p> : null}
+      {card.avoid && card.avoid.length && !resolve ? (
+        <p className="text-[13px] font-semibold text-ink">
+          {card.avoid
+            .map((a) => AVOID_TEXT[a] ?? a)
+            .join(" · ")
+            .replace(/^./, (c) => c.toUpperCase())}
+        </p>
+      ) : null}
+      {status === "pending" && injury ? (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1 text-xs font-semibold text-muted">
+            How long? {card.weeks ? `(you said about ${card.weeks} week${card.weeks === 1 ? "" : "s"})` : "(your call — ask a physio if unsure)"}
+          </legend>
+          <div role="radiogroup" className="flex flex-wrap gap-1.5">
+            {([2, 4, 6] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                role="radio"
+                aria-checked={weeks === w}
+                onClick={() => setWeeks(w)}
+                className={`min-h-[44px] rounded-control border px-3 text-[13px] ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
+              >
+                {w} weeks
+              </button>
+            ))}
+            {(["date", "ongoing"] as const).map((w) => (
+              <button
+                key={w}
+                type="button"
+                role="radio"
+                aria-checked={weeks === w}
+                onClick={() => setWeeks(w)}
+                className={`min-h-[44px] rounded-control border px-3 text-[13px] ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
+              >
+                {w === "date" ? "Pick a date" : "Ongoing"}
+              </button>
+            ))}
+          </div>
+          {weeks === "date" ? (
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
+              Until
+              <input
+                type="date"
+                value={date}
+                min={addDays(today, 1)}
+                max={addDays(today, 365)}
+                onChange={(e) => setDate(e.target.value)}
+                className="field text-sm font-normal"
+              />
+            </label>
+          ) : null}
+        </fieldset>
+      ) : null}
       {status === "pending" ? (
         <div className="mt-0.5 flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || (injury && (weeks == null || (weeks === "date" && !(date > today))))}
             className={BTN_PRIMARY}
-            onClick={() => run(() => approvePendingChange(card.pending_id, cref), () => setStatus("approved"))}
+            onClick={() =>
+              run(() => approvePendingChange(card.pending_id, cref, { until }), () => setStatus("approved"))
+            }
           >
-            Save to health notes
+            {resolve ? "Mark as healed" : "Save to notebook"}
           </button>
           <button
             type="button"
@@ -554,7 +630,7 @@ function HealthCardView({ card, cref }: { card: Extract<ChatCard, { kind: "healt
             className={BTN_SECONDARY}
             onClick={() => run(() => rejectPendingChange(card.pending_id, cref), () => setStatus("rejected"))}
           >
-            Skip
+            Not now
           </button>
         </div>
       ) : null}
@@ -593,7 +669,7 @@ export function ChatCards({
           case "goal":
             return <GoalCardView key={card.key} card={card} cref={cref} unit={unit} />;
           case "health":
-            return <HealthCardView key={card.key} card={card} cref={cref} />;
+            return <HealthCardView key={card.key} card={card} cref={cref} today={today} />;
           case "health_consent":
             return (
               <div key={card.key} className={CARD}>

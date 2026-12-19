@@ -157,6 +157,16 @@ export default async function ProfilePage() {
         }}
       />
 
+      <Link href="/profile/notebook" className="glass flex min-h-[56px] items-center justify-between gap-3 px-4 py-3">
+        <span className="min-w-0">
+          <span className="block text-sm font-bold text-ink">What your coach knows</span>
+          <span className="block text-xs text-muted">Your coach notebook: injuries, preferences, life stuff</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-muted">
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      </Link>
+
       <ProfileHealth consentOn={consentOn} items={items} />
       <AddInjury today={todayLocal(tz)} hasConsent={consentOn} defaultUntil={addDays(todayLocal(tz), 14)} />
 

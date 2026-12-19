@@ -96,6 +96,8 @@ export type ChatCard =
       notes: string | null;
       action: "add" | "update" | "resolve";
       status: "pending" | "approved" | "rejected";
+      weeks?: number | null;
+      avoid?: string[];
     }
   | { key: string; kind: "health_consent" };
 

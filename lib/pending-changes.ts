@@ -9,8 +9,10 @@
 //   health → { condition: string, notes: string | null, action: "add"|"update"|"resolve" }
 
 import { createClient } from "@/lib/supabase/server";
-import { applyGoalChange, isGoal, type TargetPreview } from "@/lib/goal-change";
+import { applyGoalChange, getUserTz, isGoal, type TargetPreview } from "@/lib/goal-change";
+import { addDays, todayLocal } from "@/lib/time";
 import { patchCard, type CardRef } from "@/lib/chat-library";
+import { AVOID_KEYS } from "@/lib/parse-schema";
 
 export type DecideResult =
   | { ok: true; programChanges: boolean }
@@ -21,7 +23,8 @@ type Supa = ReturnType<typeof createClient>;
 async function applyHealth(
   supabase: Supa,
   userId: string,
-  payload: Record<string, unknown>
+  payload: Record<string, unknown>,
+  pickedUntil?: string | null // the end date the USER picked on the card (never the AI's guess)
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const { data: profile } = await supabase
     .from("profiles")
@@ -36,6 +39,21 @@ async function applyHealth(
   const notes = typeof payload.notes === "string" && payload.notes.trim() ? payload.notes.trim().slice(0, 1000) : null;
   const action = payload.action === "update" || payload.action === "resolve" ? payload.action : "add";
   const now = new Date().toISOString();
+  // Coach notebook: the end date the user picked; what to leave out.
+  const today = todayLocal(await getUserTz(supabase, userId));
+  const until =
+    typeof pickedUntil === "string" && /^\d{4}-\d{2}-\d{2}$/.test(pickedUntil) && pickedUntil > today && pickedUntil <= addDays(today, 365)
+      ? pickedUntil
+      : null;
+  const avoid = Array.isArray(payload.avoid)
+    ? Array.from(new Set(payload.avoid.filter((a): a is string => typeof a === "string" && (AVOID_KEYS as readonly string[]).includes(a))))
+    : [];
+  // A new end date asks "How does it feel?" again when it comes; an empty
+  // avoid list never wipes the saved one.
+  const dated: Record<string, unknown> = {
+    ...(until ? { until, check_answer: null, checked_at: null } : {}),
+    ...(avoid.length ? { avoid } : {}),
+  };
 
   // Find an existing active note with the same name (case-insensitive).
   const { data: existing } = await supabase
@@ -64,7 +82,7 @@ async function applyHealth(
   if (existing) {
     const { error } = await supabase
       .from("medical_conditions")
-      .update({ notes: notes ?? (existing.notes as string | null) ?? null, updated_at: now })
+      .update({ notes: notes ?? (existing.notes as string | null) ?? null, ...dated, updated_at: now })
       .eq("id", existing.id as string)
       .eq("user_id", userId);
     if (error) {
@@ -80,6 +98,8 @@ async function applyHealth(
     notes,
     active: true,
     source: "chat",
+    ...dated,
+    since: until ? today : null,
     updated_at: now,
   });
   if (error) {
@@ -89,7 +109,11 @@ async function applyHealth(
   return { ok: true };
 }
 
-export async function approvePendingChange(id: string, ref?: CardRef | null): Promise<DecideResult> {
+export async function approvePendingChange(
+  id: string,
+  ref?: CardRef | null,
+  opts?: { until?: string | null }
+): Promise<DecideResult> {
   const supabase = createClient();
   const {
     data: { user },
@@ -135,7 +159,7 @@ export async function approvePendingChange(id: string, ref?: CardRef | null): Pr
       });
     }
   } else if (row.kind === "health") {
-    result = await applyHealth(supabase, user.id, payload);
+    result = await applyHealth(supabase, user.id, payload, opts?.until ?? null);
   } else {
     result = { ok: false, error: "That kind of change isn't supported yet." };
   }

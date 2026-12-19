@@ -22,6 +22,7 @@ import { PROPOSAL_JSON_SCHEMA, validateProposal } from "@/lib/proposal-schema";
 import { REVIEW_SYSTEM_PROMPT, buildReviewUserMessage, type ReviewContext, type ReviewExercise } from "@/lib/review-prompt";
 import { healthAverages, readShareWithCoach } from "@/lib/health";
 import { inQuietHours, readPrefs } from "@/lib/notify-prefs";
+import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { pushToUser } from "@/lib/push";
 
 type Supa = ReturnType<typeof createClient>;
@@ -112,30 +113,6 @@ export const AVOID_LABEL: Record<string, string> = {
   upper_body: "No upper body",
 };
 
-// Health info for the plan — only with health consent (as everywhere else).
-export async function loadHealthForPlan(supabase: Supa, userId: string, today: string) {
-  const empty = { conditions: [] as NonNullable<ReviewContext["conditions"]>, ended: [] as NonNullable<ReviewContext["ended_injuries"]> };
-  const { data: prof } = await supabase.from("profiles").select("health_data_consent_at").eq("id", userId).maybeSingle();
-  if (!prof?.health_data_consent_at) return empty;
-  const { data: rows } = await supabase
-    .from("medical_conditions")
-    .select("condition, notes, active, until, avoid")
-    .eq("user_id", userId)
-    .limit(30);
-  const twoWeeksAgo = addDays(today, -14);
-  for (const r of rows ?? []) {
-    const until = (r.until as string | null) ?? null;
-    const avoid = Array.isArray(r.avoid) ? (r.avoid as unknown[]).filter((x): x is string => typeof x === "string") : [];
-    if (until && until < today) {
-      if (until >= twoWeeksAgo) empty.ended.push({ condition: String(r.condition), ended: until });
-      continue;
-    }
-    if (r.active === false) continue;
-    empty.conditions.push({ condition: String(r.condition), notes: (r.notes as string | null) ?? null, until, avoid });
-  }
-  return empty;
-}
-
 export async function runWeeklyReview(
   supabase: Supa,
   userId: string,
@@ -222,9 +199,60 @@ export async function runWeeklyReview(
     note: ((k.note as string | null) ?? "").trim() || null,
   }));
 
-  // Health info (consent-gated): ongoing conditions + short-term injuries.
-  const health = await loadHealthForPlan(supabase, user.id, todayLocal(tz));
-  if (!sessionIds.length && !skipped.length && !health.conditions.some((c) => c.until))
+  // The coach notebook (health only with consent): injuries with end dates,
+  // ongoing health, preferences, life. The database remembers, not the AI.
+  const notebook = await loadNotebook(supabase, user.id, todayLocal(tz));
+  // Older skip notes (up to 4 weeks back) in case something wasn't saved yet.
+  const { data: olderSkips } = await supabase
+    .from("day_skips")
+    .select("week_started_on, note")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .lt("week_started_on", fromDate)
+    .gte("week_started_on", addDays(fromDate, -28))
+    .not("note", "is", null)
+    .order("week_started_on", { ascending: false })
+    .limit(8);
+  const olderNotes = Array.from(
+    new Set((olderSkips ?? []).filter((k) => !notebook.coveredUntil || (k.week_started_on as string) > notebook.coveredUntil).map((k) => `${k.week_started_on as string}: ${String(k.note).replace(/\s+/g, " ").trim().slice(0, 160)}`))
+  ).slice(0, 6);
+  // What the coach itself planned for the reviewed week (so it never reads its
+  // own changes as the user's choice).
+  const { data: lastPlan } = await supabase
+    .from("progression_proposals")
+    .select("id, summary")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("plan_week_start", fromDate)
+    .eq("status", "approved")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  // "Ask the coach again": this week already has an approved plan, so its
+  // load changes are already in the program.
+  const { data: thisWeekPlan } = toDate
+    ? await supabase
+        .from("progression_proposals")
+        .select("summary")
+        .eq("user_id", user.id)
+        .eq("program_id", program.id)
+        .eq("plan_week_start", wk.startedOn)
+        .eq("status", "approved")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : { data: null };
+  let lastPlanDays: string[] = [];
+  if (lastPlan) {
+    const { data: lpd } = await supabase
+      .from("proposal_days")
+      .select("what, rationale")
+      .eq("user_id", user.id)
+      .eq("proposal_id", lastPlan.id as string)
+      .limit(10);
+    lastPlanDays = (lpd ?? []).map((d) => `${String(d.what)}${d.rationale ? ` (why: ${String(d.rationale).slice(0, 140)})` : ""}`);
+  }
+  if (!sessionIds.length && !skipped.length && !notebook.injuries.length && !lastPlanDays.length)
     return { ok: false, error: "No sessions logged this week yet. Log a workout first.", empty: true };
 
   // "This week only" day edits, days trained at home, and extra activities —
@@ -245,10 +273,12 @@ export async function runWeeklyReview(
   const [{ data: editRows }, { data: homeRows }, { data: actRows }] = await Promise.all([
     supabase
       .from("day_edits")
-      .select("program_day_id, edits")
+      .select("program_day_id, edits, source")
       .eq("user_id", user.id)
       .eq("program_id", program.id)
-      .eq("week_started_on", fromDate),
+      .eq("week_started_on", fromDate)
+      // Coach-planned days are listed apart (lastPlanDays), not as the user's choice.
+      .neq("source", "coach"),
     homeQ,
     actQ,
   ]);
@@ -465,8 +495,10 @@ export async function runWeeklyReview(
     avg_sleep_min: avgSleep,
     weight_trend: weightTrend,
     activity,
-    conditions: health.conditions,
-    ended_injuries: health.ended,
+    notebook: notebookText(notebook),
+    older_notes: olderNotes,
+    replan: thisWeekPlan ? String(thisWeekPlan.summary ?? "").slice(0, 300) : null,
+    last_plan: lastPlan ? { summary: String(lastPlan.summary ?? "").slice(0, 300), days: lastPlanDays } : null,
     days: Array.from(dayInfo.values())
       .sort((a, b) => a.index - b.index)
       .map((d) => ({ day: d.index, label: d.label, type: d.type })),

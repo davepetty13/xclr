@@ -14,6 +14,8 @@ import { AddActivity } from "./add-activity";
 import { getCurrentUser } from "@/lib/session";
 import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
+import { dueInjuryCheck, loadNotebook, unsavedInjuryNote } from "@/lib/coach-notebook";
+import { CoachNotebookRow, InjuryCheckCard, InjuryNoteSuggestion } from "@/components/app/coach-notebook";
 
 // "Get my coach's review" (generateWeeklyReview) can be invoked from this page
 // after starting a new week; route-segment maxDuration governs the Server
@@ -78,7 +80,7 @@ export default async function WorkoutTodayPage({
   // This week's list for the day ("This week only" edits win over the plan),
   // plus At home today + home equipment.
   const today = todayLocal(tz);
-  const [dayPlan, { data: homeRow }, { data: profileRow }, planState] = await Promise.all([
+  const [dayPlan, { data: homeRow }, { data: profileRow }, planState, nb] = await Promise.all([
     getDayPlan(supabase, user.id, status.program.id, day.id, status.weekStartedOn),
     supabase
       .from("at_home_days")
@@ -88,7 +90,13 @@ export default async function WorkoutTodayPage({
       .maybeSingle(),
     supabase.from("profiles").select("home_equipment, equipment, health_data_consent_at").eq("id", user.id).maybeSingle(),
     getPlanState(supabase, user.id, status.program.id, status.weekStartedOn),
+    loadNotebook(supabase, user.id, today),
   ]);
+  // Coach notebook: "How does it feel?" when an injury's date came, or an
+  // old note that sounds like an injury and isn't saved yet.
+  const injuryCheck = dueInjuryCheck(nb);
+  const noteSuggestion = injuryCheck ? null : await unsavedInjuryNote(supabase, user.id, today, nb, tz);
+  const savedCount = nb.injuries.length + nb.health.length + nb.preferences.length + nb.life.length;
   // The weekly coach plan card (top of Train): building / ready / missing.
   const daysIn = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${status.weekStartedOn}T00:00:00Z`)) / 86_400_000);
   const planMode: "auto" | "building" | "ready" | "manual" | null = status.weekEnded
@@ -175,6 +183,9 @@ export default async function WorkoutTodayPage({
           big
         />
       ) : null}
+      {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
+      {noteSuggestion ? <InjuryNoteSuggestion suggestion={noteSuggestion} today={today} hasConsent={nb.consent} /> : null}
+      <CoachNotebookRow week={status.week} canAsk={!planMode && status.week > 1} saved={savedCount} />
       {/* Week status — the one top band on this screen */}
       <section aria-label="This week" className="band grid grid-cols-3">
         <div className="band-edge px-3.5 py-3">

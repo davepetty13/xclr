@@ -6,6 +6,7 @@ import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
 import { getUserTz } from "@/lib/goal-change";
 import { todayLocal } from "@/lib/time";
+import { AVOID_TEXT, loadNotebook } from "@/lib/coach-notebook";
 import { equipmentFromProfile, goalsFromProfile } from "@/lib/onboarding";
 import {
   PROGRAM_JSON_SCHEMA,
@@ -53,27 +54,19 @@ export async function generateProgram(): Promise<GenerateResult> {
     .limit(1)
     .maybeSingle();
 
-  // Medical is sent to the AI ONLY when consent is set (Spec §11 hard rule).
-  let medical: { condition: string; notes: string | null }[] = [];
-  if (profile.health_data_consent_at) {
-    const { data: conds } = await supabase
-      .from("medical_conditions")
-      .select("condition, notes, until, avoid")
-      .eq("user_id", user.id)
-      .eq("active", true);
-    // Short-term injuries count until their end date (then they drop out).
-    const today = new Date().toISOString().slice(0, 10);
-    medical = (conds ?? [])
-      .filter((c) => !c.until || (c.until as string) >= today)
-      .map((c) => {
-        const avoid = Array.isArray(c.avoid) ? (c.avoid as string[]) : [];
-        const extra = c.until ? ` [short-term until ${c.until as string}${avoid.length ? `; avoid: ${avoid.join(", ")}` : ""}]` : "";
-        return {
-          condition: `${c.condition as string}${extra}`,
-          notes: (c.notes as string | null) ?? null,
-        };
-      });
-  }
+  // The coach notebook (v3.20). Health/injuries only when consent is set
+  // (Spec §11 hard rule — loadNotebook returns none otherwise).
+  const nb = await loadNotebook(supabase, user.id, todayLocal(await getUserTz(supabase, user.id)));
+  const avoidText = (a: string[]) => (a.length ? `; avoid: ${a.map((x) => AVOID_TEXT[x] ?? x).join(", ")}` : "");
+  const medical: { condition: string; notes: string | null }[] = [
+    ...nb.injuries.map((i) => ({ condition: `${i.title} [short-term until ${i.until}${avoidText(i.avoid)}]`, notes: i.notes })),
+    ...nb.ended.map((i) => ({ condition: `${i.title} [ended ${i.until} — ease back in]`, notes: null })),
+    ...nb.health.map((h) => ({ condition: `${h.title}${h.avoid.length ? ` [${avoidText(h.avoid).slice(2)}]` : ""}`, notes: h.notes })),
+  ];
+  const notebookLines = [
+    ...nb.preferences.map((p) => `Preference${p.until ? ` (until ${p.until})` : ""}: "${p.title}"${p.detail ? ` — "${p.detail}"` : ""}`),
+    ...nb.life.map((l) => `Life${l.until ? ` (until ${l.until})` : ""}: "${l.title}"${l.detail ? ` — "${l.detail}"` : ""}`),
+  ];
 
   const inputs: ProgramInputs = {
     display_name: profile.display_name ?? null,
@@ -94,6 +87,7 @@ export async function generateProgram(): Promise<GenerateResult> {
     goal_weight_kg:
       profile.goal_weight_kg != null ? Number(profile.goal_weight_kg) : null,
     medical,
+    notebook: notebookLines,
     training_notes: (profile.training_notes as string | null) ?? null,
   };
 
