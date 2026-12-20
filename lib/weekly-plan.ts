@@ -10,7 +10,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateJson } from "@/lib/ai-json";
-import { getActiveProgram, getWeekStatus } from "@/lib/programs";
+import { getActiveProgram, getWeekStatus, weekEndFor } from "@/lib/programs";
 import { getUserTz, goalsLine } from "@/lib/goal-change";
 import { EVERYDAY_ACTIVITY, EVERYDAY_VALUES } from "@/lib/onboarding-options";
 import { addDays, localDate, localDayStartISO, todayLocal, zoneOf, type TzLike } from "@/lib/time";
@@ -33,6 +33,9 @@ export type ReviewRunResult =
 
 // What the coach looked at — built from real rows, never by the AI.
 export type PlanRecap = {
+  from?: string | null; // the dates the coach read (YYYY-MM-DD)
+  to?: string | null;
+  done?: string[]; // "Upper A (Dec 15)"
   sessions: number;
   planned: number;
   avg_rpe: number | null;
@@ -41,7 +44,17 @@ export type PlanRecap = {
   watch: number;
 };
 
-export function buildRecap(r: { sessions: number; planned: number; rpes: number[]; notes: string[]; skipped: number; watch: number }): PlanRecap {
+export function buildRecap(r: {
+  sessions: number;
+  planned: number;
+  rpes: number[];
+  notes: string[];
+  skipped: number;
+  watch: number;
+  from?: string | null;
+  to?: string | null;
+  done?: string[];
+}): PlanRecap {
   const seen = new Set<string>();
   const notes: string[] = [];
   for (const n of r.notes) {
@@ -53,6 +66,9 @@ export function buildRecap(r: { sessions: number; planned: number; rpes: number[
     if (notes.length >= 6) break;
   }
   return {
+    from: r.from ?? null,
+    to: r.to ?? null,
+    done: (r.done ?? []).slice(0, 10),
     sessions: Math.max(0, r.sessions),
     planned: r.planned,
     avg_rpe: r.rpes.length ? Math.round((r.rpes.reduce((a, b) => a + b, 0) / r.rpes.length) * 10) / 10 : null,
@@ -66,7 +82,11 @@ export function readRecap(v: unknown): PlanRecap | null {
   if (!v || typeof v !== "object") return null;
   const r = v as Record<string, unknown>;
   const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+  const date = (x: unknown) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
   return {
+    from: date(r.from),
+    to: date(r.to),
+    done: Array.isArray(r.done) ? r.done.filter((x): x is string => typeof x === "string").slice(0, 10) : [],
     sessions: n(r.sessions),
     planned: n(r.planned),
     avg_rpe: typeof r.avg_rpe === "number" ? r.avg_rpe : null,
@@ -116,7 +136,16 @@ export const AVOID_LABEL: Record<string, string> = {
 export async function runWeeklyReview(
   supabase: Supa,
   userId: string,
-  opts: { reviewFrom?: string; deadline: number }
+  opts: {
+    reviewFrom?: string;
+    deadline: number;
+    // "Ask the coach again" on the week's last day: read this week, plan NEXT week.
+    planNext?: boolean;
+    planWeek?: string; // the week askCoachAgain decided on (must be this or next week)
+    // "Ask the coach again" mid-week: read the reviewed week AND this week so far;
+    // only change the days still left this week.
+    restOfWeek?: boolean;
+  }
 ): Promise<ReviewRunResult> {
   const reviewFrom = opts.reviewFrom;
   const deadline = opts.deadline;
@@ -137,8 +166,20 @@ export async function runWeeklyReview(
     reviewFrom >= addDays(wk.startedOn, -42)
   ) {
     fromDate = reviewFrom;
-    toDate = wk.startedOn;
-    toISO = localDayStartISO(wk.startedOn, tz);
+    if (!opts.restOfWeek) {
+      toDate = wk.startedOn;
+      toISO = localDayStartISO(wk.startedOn, tz);
+    }
+  }
+  const today = todayLocal(tz);
+  // The week this plan is for: this one, or the next one when asked on the last day.
+  const nextWeekStart = addDays(weekEndFor(wk.startedOn), 1);
+  let planWeek = opts.planNext && !reviewFrom ? nextWeekStart : wk.startedOn;
+  if (opts.planWeek) {
+    // The week moved on while asking → refuse rather than plan the wrong week.
+    if (opts.planWeek !== wk.startedOn && opts.planWeek !== nextWeekStart)
+      return { ok: false, error: "Your week just changed. Open Train and try again." };
+    planWeek = opts.planWeek;
   }
   const fromISO = localDayStartISO(fromDate, tz);
 
@@ -170,7 +211,7 @@ export async function runWeeklyReview(
   // The week's sessions (and their notes), then their sets.
   let sessQ = supabase
     .from("workout_sessions")
-    .select("id, my_note, at_home")
+    .select("id, my_note, at_home, performed_at, program_day_id, type")
     .eq("user_id", user.id)
     .gte("performed_at", fromISO);
   if (toISO) sessQ = sessQ.lt("performed_at", toISO);
@@ -190,12 +231,14 @@ export async function runWeeklyReview(
     labelById.set(d.id as string, `Day ${d.day_index}${d.label ? ` (${d.label})` : ""}`);
   const { data: skipRows } = await supabase
     .from("day_skips")
-    .select("program_day_id, note")
+    .select("program_day_id, note, week_started_on")
     .eq("user_id", user.id)
     .eq("program_id", program.id)
-    .eq("week_started_on", fromDate);
+    .in("week_started_on", opts.restOfWeek ? [fromDate, wk.startedOn] : [fromDate]);
   const skipped = (skipRows ?? []).map((k) => ({
-    day: labelById.get(k.program_day_id as string) ?? "A training day",
+    day: `${labelById.get(k.program_day_id as string) ?? "A training day"}${
+      opts.restOfWeek ? (k.week_started_on === wk.startedOn ? " — this week" : " — last week") : ""
+    }`,
     note: ((k.note as string | null) ?? "").trim() || null,
   }));
 
@@ -230,18 +273,24 @@ export async function runWeeklyReview(
     .maybeSingle();
   // "Ask the coach again": this week already has an approved plan, so its
   // load changes are already in the program.
-  const { data: thisWeekPlan } = toDate
-    ? await supabase
-        .from("progression_proposals")
-        .select("summary")
-        .eq("user_id", user.id)
-        .eq("program_id", program.id)
-        .eq("plan_week_start", wk.startedOn)
-        .eq("status", "approved")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-    : { data: null };
+  const { data: thisWeekPlan } = await supabase
+    .from("progression_proposals")
+    .select("summary")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("plan_week_start", planWeek)
+    .eq("status", "approved")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  // Mid-week redo: days already trained or skipped this week can't change.
+  const doneThisWeek = new Set<string>();
+  if (opts.restOfWeek) {
+    const sinceISO = localDayStartISO(wk.startedOn, tz);
+    for (const s of sessRows ?? [])
+      if (s.program_day_id && String(s.performed_at) >= sinceISO) doneThisWeek.add(s.program_day_id as string);
+    for (const k of skipRows ?? []) if (k.week_started_on === wk.startedOn) doneThisWeek.add(k.program_day_id as string);
+  }
   let lastPlanDays: string[] = [];
   if (lastPlan) {
     const { data: lpd } = await supabase
@@ -276,7 +325,7 @@ export async function runWeeklyReview(
       .select("program_day_id, edits, source")
       .eq("user_id", user.id)
       .eq("program_id", program.id)
-      .eq("week_started_on", fromDate)
+      .in("week_started_on", opts.restOfWeek ? [fromDate, wk.startedOn] : [fromDate])
       // Coach-planned days are listed apart (lastPlanDays), not as the user's choice.
       .neq("source", "coach"),
     homeQ,
@@ -506,7 +555,20 @@ export async function runWeeklyReview(
     equipment: (Array.isArray(me?.equipment) ? (me?.equipment as unknown[]) : []).filter(
       (v): v is string => typeof v === "string"
     ),
-    plan_week: { starts: wk.startedOn, days_left: Math.max(1, 7 - daysBetween(wk.startedOn, todayLocal(tz))) },
+    plan_week: {
+      starts: planWeek,
+      days_left: Math.max(1, daysBetween(planWeek > today ? planWeek : today, weekEndFor(planWeek)) + 1),
+    },
+    timing:
+      planWeek !== wk.startedOn
+        ? `TIMING: today (${today}) is the LAST day of the week you're reading, so its logs are complete. You are planning NEXT week, starting ${planWeek}.`
+        : opts.restOfWeek
+          ? `TIMING: this is a mid-week redo (today ${today}, day ${daysBetween(wk.startedOn, today) + 1} of the week that started ${wk.startedOn}). You're reading last week AND this week so far. Days already done or skipped this week: ${
+              Array.from(doneThisWeek)
+                .map((id) => labelById.get(id) ?? "a day")
+                .join(", ") || "none"
+            } — never change those; only plan the days still left this week.`
+          : null,
   };
 
   const r = await generateJson({
@@ -533,7 +595,7 @@ export async function runWeeklyReview(
       user_id: user.id,
       program_id: program.id,
       week_start: fromDate,
-      plan_week_start: wk.startedOn,
+      plan_week_start: planWeek,
       status: "pending",
       summary: proposal.summary,
       recap: buildRecap({
@@ -546,6 +608,16 @@ export async function runWeeklyReview(
         notes: [...skipped.map((k) => k.note).filter((n): n is string => !!n), ...notes],
         skipped: skipped.length,
         watch: watchWorkouts.length,
+        from: fromDate,
+        to: toDate ? addDays(toDate, -1) : today,
+        done: (sessRows ?? [])
+          .filter((x) => x.type !== "activity" && x.program_day_id)
+          .sort((a, b) => String(a.performed_at).localeCompare(String(b.performed_at)))
+          .map((x) => {
+            const lbl = (labelById.get(x.program_day_id as string) ?? "A session").replace(/^Day \d+ \((.*)\)$/, "$1");
+            const d = localDate(tz, new Date(String(x.performed_at)));
+            return `${lbl.split(" — ")[0]} (${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })})`;
+          }),
       }),
     })
     .select("id")
@@ -557,6 +629,15 @@ export async function runWeeklyReview(
     .map((it) => {
       const progExId = refToProgExId.get(it.ref);
       if (!progExId) return null;
+      // A redo of a week that already has an approved plan never raises a load
+      // (its progression is already in the program). Enforced here, not just asked.
+      if (thisWeekPlan && it.field === "suggested_load_value") {
+        const row = progEx[it.ref] as Record<string, unknown> | undefined;
+        const oldN = Number(currentValue(row, it.field));
+        const newN = Number(it.new_value);
+        const assist = row?.suggested_load_type === "assist_kg";
+        if (Number.isFinite(oldN) && Number.isFinite(newN) && (assist ? newN < oldN : newN > oldN)) return null;
+      }
       return {
         user_id: user.id,
         proposal_id: newId,
@@ -598,7 +679,7 @@ export async function runWeeklyReview(
     const dayRows = proposal.day_plans
       .map((dp) => {
         const dayId = idByDayIndex.get(dp.day);
-        if (!dayId) return null;
+        if (!dayId || doneThisWeek.has(dayId)) return null;
         const planRows = progEx.filter((pe) => pe.program_day_id === dayId);
         const used = new Set<string>();
         const items = dp.exercises
@@ -608,6 +689,14 @@ export async function runWeeklyReview(
             // Same exercise the plan already has that day → keep its row (history links up).
             const same = planRows.find((pe) => pe.exercise_id === exId && !used.has(pe.id as string));
             if (same) used.add(same.id as string);
+            // Redo of an approved week: a day plan can't raise a load either.
+            let loadValue = e.load_value;
+            if (thisWeekPlan && loadValue != null) {
+              const prog = progEx.find((pe) => pe.exercise_id === exId && pe.suggested_load_value != null);
+              const cap = prog ? Number(prog.suggested_load_value) : NaN;
+              if (Number.isFinite(cap))
+                loadValue = (prog?.suggested_load_type === "assist_kg") ? Math.max(loadValue, cap) : Math.min(loadValue, cap);
+            }
             return cleanItem(
               {
                 key: same ? (same.id as string) : `c${i}${Math.random().toString(36).slice(2, 10)}`,
@@ -617,7 +706,7 @@ export async function runWeeklyReview(
                 activity: false,
                 prescribed_sets: e.sets,
                 rep_scheme: e.reps,
-                suggested_load_value: e.load_value,
+                suggested_load_value: loadValue,
                 suggested_load_type: e.load_type,
                 target_rpe_low: null,
                 target_rpe_high: null,
@@ -667,6 +756,26 @@ export async function runWeeklyReview(
 
 // ── Week ended → start the next week and build its plan ────────────────────
 
+// An early plan (made on the last day for "next week") follows the week to the
+// day it actually starts. Scoped to this user + program.
+export async function moveEarlyPlan(supabase: Supa, userId: string, programId: string, plannedStart: string, actualStart: string) {
+  if (plannedStart === actualStart) return;
+  const { error: pErr } = await supabase
+    .from("progression_proposals")
+    .update({ plan_week_start: actualStart })
+    .eq("user_id", userId)
+    .eq("program_id", programId)
+    .eq("plan_week_start", plannedStart);
+  if (pErr) console.error(`[early plan] move proposals: ${pErr.message}`);
+  const { error: dErr } = await supabase
+    .from("day_edits")
+    .update({ week_started_on: actualStart })
+    .eq("user_id", userId)
+    .eq("program_id", programId)
+    .eq("week_started_on", plannedStart);
+  if (dErr) console.error(`[early plan] move days: ${dErr.message}`);
+}
+
 export type PrepareResult =
   | { ok: true; state: "not_ended" | "planned" | "nothing_logged" | "limited"; week?: number; changes?: number }
   | { ok: false; error: string };
@@ -684,6 +793,39 @@ export async function prepareWeekPlan(
   const program = status.program;
   const cur = await loadWeek(supabase, userId, program.id, tz);
   const today = todayLocal(tz);
+
+  // Planned early ("Ask the coach again" on the last day)? Then just move the
+  // week on and keep that plan — no second AI run. If the week moves on a later
+  // day than expected, the early plan (and its approved days) moves with it.
+  const nextStart = addDays(weekEndFor(cur.startedOn), 1);
+  const { data: early } = await supabase
+    .from("progression_proposals")
+    .select("id, status, created_at")
+    .eq("user_id", userId)
+    .eq("program_id", program.id)
+    .eq("plan_week_start", nextStart)
+    .in("status", ["pending", "approved", "applying", "building"])
+    .order("created_at", { ascending: false })
+    .limit(5);
+  const earlyRows = early ?? [];
+  // A last-day redo still running → let it finish (next run moves the week).
+  const runningEarly = earlyRows.some(
+    (r) => r.status === "building" && Date.now() - Date.parse(String(r.created_at)) < 6 * 60_000
+  );
+  if (runningEarly) return { ok: true, state: "not_ended" };
+  if (earlyRows.some((r) => r.status !== "building")) {
+    let up = supabase
+      .from("programs")
+      .update({ current_week: cur.week + 1, week_started_on: today })
+      .eq("id", program.id)
+      .eq("user_id", userId);
+    up = cur.stored ? up.eq("week_started_on", cur.stored) : up.is("week_started_on", null);
+    const { data: movedEarly, error: upErr } = await up.select("id");
+    if (upErr) return { ok: false, error: "Couldn't start the new week." };
+    if (!movedEarly || !movedEarly.length) return { ok: true, state: "not_ended" };
+    await moveEarlyPlan(supabase, userId, program.id, nextStart, today);
+    return { ok: true, state: "planned", week: cur.week + 1, changes: 0 };
+  }
 
   // The "building" marker goes in FIRST, so Train / Today show progress (never
   // a second "Get my plan") from the moment the week moves on.
@@ -777,7 +919,7 @@ export async function notifyPlanReady(userId: string, zone: string, week: number
 // ── What Train / Today show for the current week's plan ────────────────────
 
 export type PlanState = {
-  pending: { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[] } | null;
+  pending: { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[]; nextWeek: boolean } | null;
   building: boolean; // the coach is working on it right now
   failed: boolean; // the automatic build failed and nothing replaced it
   any: boolean; // the week has a plan row of any kind (decided, empty, limited…)
@@ -786,16 +928,18 @@ export type PlanState = {
 export async function getPlanState(supabase: Supa, userId: string, programId: string, weekStartedOn: string): Promise<PlanState> {
   const { data: rows } = await supabase
     .from("progression_proposals")
-    .select("id, status, summary, created_at")
+    .select("id, status, summary, created_at, plan_week_start")
     .eq("user_id", userId)
     .eq("program_id", programId)
-    .eq("plan_week_start", weekStartedOn)
+    // This week, plus next week when it was planned early (last-day "Ask again").
+    .in("plan_week_start", [weekStartedOn, addDays(weekEndFor(weekStartedOn), 1)])
     .order("created_at", { ascending: false })
     .limit(10);
-  const list = rows ?? [];
+  const all = rows ?? [];
+  const list = all.filter((r) => r.plan_week_start === weekStartedOn);
   const fresh = (iso: unknown) => typeof iso === "string" && Date.now() - Date.parse(iso) < 6 * 60_000;
-  const building = list.some((r) => r.status === "building" && fresh(r.created_at));
-  const pend = list.find((r) => r.status === "pending");
+  const building = all.some((r) => r.status === "building" && fresh(r.created_at));
+  const pend = all.find((r) => r.status === "pending");
   // A stale "building" row (the run died) doesn't count as a plan.
   const any = list.some((r) => r.status !== "building" && r.status !== "failed");
   const failed = !building && !any && list.some((r) => r.status === "failed");
@@ -817,6 +961,7 @@ export async function getPlanState(supabase: Supa, userId: string, programId: st
       itemIds: (items ?? []).map((i) => i.id as string),
       dayIds: (days ?? []).map((d) => d.id as string),
       chips: chips.slice(0, 4),
+      nextWeek: pend.plan_week_start !== weekStartedOn,
     },
     building,
     any,
@@ -869,6 +1014,7 @@ export async function previousWeekStart(supabase: Supa, userId: string, programI
     .eq("program_id", programId)
     .eq("plan_week_start", current)
     .not("week_start", "is", null)
+    .lt("week_start", current)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

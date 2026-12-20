@@ -3,14 +3,14 @@
 import { createClient } from "@/lib/supabase/server";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
-import { getActiveProgram, getWeekStatus } from "@/lib/programs";
+import { getActiveProgram, getWeekStatus, weekEndFor } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
-import { addDays, noonOnLocalDateISO, todayLocal, type TzLike } from "@/lib/time";
+import { addDays, localDayStartISO, noonOnLocalDateISO, todayLocal, type TzLike } from "@/lib/time";
 import { resolveExerciseIds } from "@/lib/exercises";
 import { ACTIVITY_DAYS_BACK, cleanName, parseDayEdits } from "@/lib/day-edits";
 import { asCategory, guessCategory } from "@/lib/home-swaps";
 import { coerceFieldValue, type ProposalField } from "@/lib/proposal-schema";
-import { currentValue, loadWeek, runWeeklyReview } from "@/lib/weekly-plan";
+import { currentValue, loadWeek, moveEarlyPlan, runWeeklyReview } from "@/lib/weekly-plan";
 
 export type SimpleResult = { ok: true } | { ok: false; error: string };
 
@@ -53,6 +53,8 @@ async function advanceWeek(
   q = cur.stored ? q.eq("week_started_on", cur.stored) : q.is("week_started_on", null);
   const { data: moved, error } = await q.select("id");
   if (error || !moved?.length) return { ok: false };
+  // A plan made early for next week follows the week to today.
+  await moveEarlyPlan(supabase, userId, programId, addDays(weekEndFor(cur.startedOn), 1), todayLocal(tz));
   return { ok: true, week, previousStart: cur.startedOn };
 }
 
@@ -319,13 +321,34 @@ export async function applyProposal(
       .neq("id", proposalId)
       .limit(1);
     if (prior && prior.length) {
-      const { error: clrErr } = await supabase
+      // Days already trained or skipped that week keep what they were.
+      const tzR = await getUserTz(supabase, user.id);
+      const [{ data: doneS }, { data: skipS }] = await Promise.all([
+        supabase
+          .from("workout_sessions")
+          .select("program_day_id")
+          .eq("user_id", user.id)
+          .gte("performed_at", localDayStartISO(replanWeek, tzR))
+          .not("program_day_id", "is", null),
+        supabase
+          .from("day_skips")
+          .select("program_day_id")
+          .eq("user_id", user.id)
+          .eq("program_id", prop.program_id as string)
+          .eq("week_started_on", replanWeek),
+      ]);
+      const keep = Array.from(
+        new Set([...(doneS ?? []), ...(skipS ?? [])].map((x) => x.program_day_id as string).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))
+      );
+      let clr = supabase
         .from("day_edits")
         .delete()
         .eq("user_id", user.id)
         .eq("program_id", prop.program_id as string)
         .eq("week_started_on", replanWeek)
         .eq("source", "coach");
+      if (keep.length) clr = clr.not("program_day_id", "in", `(${keep.join(",")})`);
+      const { error: clrErr } = await clr;
       if (clrErr) console.error(`[applyProposal] clear old coach days: ${clrErr.message}`);
     }
   }
@@ -345,7 +368,9 @@ export async function applyProposal(
       .eq("user_id", user.id)
       .maybeSingle();
     const planWeek = (prop.plan_week_start as string | null) ?? null;
-    const sameWeek = !!planWeek && progRow?.week_started_on === planWeek;
+    const cur = (progRow?.week_started_on as string | null) ?? null;
+    // This week, or next week when it was planned early on the last day.
+    const sameWeek = !!planWeek && !!cur && (cur === planWeek || addDays(weekEndFor(cur), 1) === planWeek);
     // Only days of this proposal's own program (never a row pointing elsewhere).
     const { data: ownDays } = await supabase
       .from("program_days")

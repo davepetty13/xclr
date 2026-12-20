@@ -12,7 +12,7 @@ import { buildMyWeekPlan, prepareMyWeek } from "@/app/(app)/workout/plan-actions
 //  - "auto":     the week just ended → start building now
 //  - "manual":   this week has no plan yet → Get my coach's plan
 
-type Ready = { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[] };
+type Ready = { id: string; summary: string; itemIds: string[]; dayIds: string[]; chips: string[]; nextWeek?: boolean };
 
 export function WeekPlanCard({
   mode,
@@ -40,7 +40,7 @@ export function WeekPlanCard({
       try {
         const r = await fn();
         if (!r.ok) setError(r.error ?? "Something went wrong.");
-        else if (r.state === "approved") msg = "Approved — your plan for this week is set.";
+        else if (r.state === "approved") msg = "Approved — your plan is set.";
         else if (r.state === "nothing_logged") msg = "Nothing was logged last week, so this week starts with your usual plan.";
         else if (r.state === "limited") msg = "Your coach limit is used up this month, so this week starts with your usual plan.";
       } catch {
@@ -77,7 +77,7 @@ export function WeekPlanCard({
   const shell = "coach-card px-4 pb-3.5 pt-4";
   const kicker = <p className="coach-label text-[11px] font-bold tracking-[0.14em]">YOUR COACH · NEW WEEK</p>;
   const errorLine = error ? (
-    <p className="coach-error mt-2 text-xs font-semibold">
+    <p role="alert" className="coach-error mt-2 text-xs font-semibold">
       {error}
     </p>
   ) : null;

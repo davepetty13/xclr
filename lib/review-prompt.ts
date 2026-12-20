@@ -46,6 +46,7 @@ export type ReviewContext = {
   older_notes?: string[]; // skip notes from up to 4 weeks before the reviewed week
   last_plan?: { summary: string; days: string[] } | null; // the coach's own plan for the reviewed week
   replan?: string | null; // this week already had an approved plan (its summary) — "Ask the coach again"
+  timing?: string | null; // last-day "plan next week" or mid-week "rest of this week" redo
   // Health info (consent-gated): ongoing conditions and short-term injuries.
   conditions?: { condition: string; notes: string | null; until: string | null; avoid: string[] }[];
   ended_injuries?: { condition: string; ended: string }[]; // ended in the last 2 weeks
@@ -82,10 +83,11 @@ export function buildReviewUserMessage(ctx: ReviewContext): string {
   if (ctx.goals_line) lines.push(`Goals: ${ctx.goals_line}`);
   if (ctx.everyday && ctx.everyday.length) lines.push(`Everyday activity: ${ctx.everyday.join(", ")}`);
   if (ctx.goals_line || (ctx.everyday && ctx.everyday.length)) lines.push("");
+  if (ctx.timing) lines.push(ctx.timing);
   if (ctx.notebook) lines.push(ctx.notebook);
   if (ctx.replan)
     lines.push(
-      `REPLAN: the user asked you to redo THIS week's plan. Your earlier plan for it was: ${oneLine(ctx.replan)}. Its load changes are ALREADY in the current values — do not raise loads again. Give a complete day_plans list for every day that should differ from the program this week (days you leave out go back to the normal program).`
+      `REPLAN: the user asked you to redo this plan. Your earlier plan for that week was: ${oneLine(ctx.replan)}. Its load changes are ALREADY in the current values — never raise a load again (holding or lowering is fine). Give a complete day_plans list for every day that should differ from the program this week (days you leave out go back to the normal program).`
     );
   if (ctx.last_plan)
     lines.push(

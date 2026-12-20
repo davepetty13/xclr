@@ -190,3 +190,12 @@ export function dayEndInfo(clock: DayClock, now: Date = new Date()) {
           : "resets when you tap",
   };
 }
+
+// "Dec 14–20", or "Dec 28 – Jan 3" across months.
+export function dateRange(fromISO: string, toISO: string): string {
+  const f = new Date(`${fromISO}T12:00:00Z`);
+  const t = new Date(`${toISO}T12:00:00Z`);
+  const md = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  if (fromISO === toISO) return md(f);
+  return f.getUTCMonth() === t.getUTCMonth() ? `${md(f)}–${t.getUTCDate()}` : `${md(f)} – ${md(t)}`;
+}

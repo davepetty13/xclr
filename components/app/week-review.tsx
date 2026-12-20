@@ -10,6 +10,7 @@ import {
 import { buildMyWeekPlan, updateInjury } from "@/app/(app)/workout/plan-actions";
 import { AVOID_OPTIONS, untilOptions } from "@/lib/injury";
 import type { PlanRecap } from "@/lib/weekly-plan";
+import { dateRange } from "@/lib/time";
 
 export type ReviewItem = {
   id: string;
@@ -25,7 +26,8 @@ export type ReviewItem = {
 export type ReviewDay = {
   id: string;
   dayIndex: number;
-  label: string | null;
+  label: string | null; // the new day's title
+  was: string | null; // the program's own day name ("Run Day — Easy Aerobic")
   what: string;
   rationale: string;
   exercises: string[]; // "Easy walk (1×30 · 30 min)"; [] = rest
@@ -38,6 +40,7 @@ export type PendingProposal = {
   days: ReviewDay[];
   recap: PlanRecap | null;
   planWeek: string | null; // the week this plan is for (null = an older-style review)
+  nextWeek?: boolean; // planned early for next week (last-day "Ask the coach again")
   currentWeek: boolean; // reviewed week is still the one in progress
   preparedOn: string | null;
 } | null;
@@ -179,16 +182,25 @@ function InjuryBanner({ inj, today }: { inj: ReviewInjury; today: string }) {
   );
 }
 
+// "Lower B + Easy Run → Seated upper accessories" → "Seated upper accessories".
+function newPart(what: string): string {
+  const i = what.lastIndexOf("→");
+  return (i >= 0 ? what.slice(i + 1) : what).trim() || what;
+}
+
 function Recap({ recap }: { recap: PlanRecap }) {
   const lines: string[] = [];
   lines.push(
-    `Trained ${recap.sessions} session${recap.sessions === 1 ? "" : "s"}${recap.avg_rpe != null ? ` · avg effort RPE ${recap.avg_rpe}` : ""}`
+    `${recap.sessions} session${recap.sessions === 1 ? "" : "s"}${recap.done && recap.done.length ? `: ${recap.done.join(", ")}` : ""}`
   );
+  if (recap.avg_rpe != null) lines.push(`Avg effort RPE ${recap.avg_rpe}`);
   if (recap.skipped) lines.push(`${recap.skipped} day${recap.skipped === 1 ? "" : "s"} skipped`);
   if (recap.watch) lines.push(`${recap.watch} Watch workout${recap.watch === 1 ? "" : "s"}`);
   return (
     <section aria-label="What your coach looked at" className="glass flex flex-col gap-1.5 px-4 py-3.5">
-      <h3 className="text-xs font-bold tracking-[0.06em] text-muted">WHAT YOUR COACH LOOKED AT FROM LAST WEEK</h3>
+      <h3 className="text-xs font-bold tracking-[0.06em] text-muted">
+        WHAT YOUR COACH READ{recap.from && recap.to ? ` · ${dateRange(recap.from, recap.to).toUpperCase()}` : ""}
+      </h3>
       <ul className="flex flex-col gap-1 text-sm text-ink">
         {lines.map((l) => (
           <li key={l}>• {l}</li>
@@ -271,7 +283,7 @@ export function WeekReview({
           </p>
           <p className="text-[13px] text-ink">
             {saved > 0
-              ? `${saved} change${saved === 1 ? "" : "s"} in your plan now. Day changes are for this week only.`
+              ? `${saved} change${saved === 1 ? "" : "s"} in your plan now. Day changes are for ${proposal?.nextWeek ? "next" : "this"} week only.`
               : "Nothing changes. Your plan stays as it is."}
           </p>
         </section>
@@ -367,8 +379,18 @@ export function WeekReview({
             <div key={d.id} className="flex flex-col gap-1 border-t border-hairline py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-[11px] font-bold tracking-[0.06em] text-muted">DAY {d.dayIndex} · THIS WEEK ONLY</p>
-                  <p className="text-sm font-bold text-ink">{d.what}</p>
+                  <p className="text-[11px] font-bold tracking-[0.06em] text-muted">
+                    DAY {d.dayIndex} · {proposal.nextWeek ? "NEXT WEEK ONLY" : "THIS WEEK ONLY"}
+                  </p>
+                  {/* What you'll DO, big; the day it replaces small and crossed out. */}
+                  <p className="mt-0.5 font-display text-[17px] font-bold leading-snug tracking-[-0.01em] text-ink">
+                    {d.label ?? newPart(d.what)}
+                  </p>
+                  {d.was && d.was !== (d.label ?? newPart(d.what)) ? (
+                    <p className="text-xs text-muted">
+                      Instead of <s>{d.was}</s>
+                    </p>
+                  ) : null}
                   {d.rationale ? <p className="mt-0.5 text-[13px] leading-snug text-muted">{d.rationale}</p> : null}
                 </div>
                 <UseBox on={!off[d.id]} onChange={(v) => set(d.id, v)} label={`Use the Day ${d.dayIndex} change`} />
@@ -392,7 +414,7 @@ export function WeekReview({
                   ) : null}
                 </>
               ) : (
-                <p className="text-xs font-semibold text-muted">Rest day this week.</p>
+                <p className="text-xs font-semibold text-muted">Rest day {proposal.nextWeek ? "next" : "this"} week.</p>
               )}
             </div>
           ))}
@@ -446,7 +468,7 @@ export function WeekReview({
             </button>
           ) : null}
           <p className="text-center text-xs font-medium text-muted">
-            Day changes are for this week only. Your coach follows what you tell it and doesn&apos;t diagnose — if pain gets
+            Day changes are for {proposal.nextWeek ? "next" : "this"} week only. Your coach follows what you tell it and doesn&apos;t diagnose — if pain gets
             worse, see a doctor or physio.
           </p>
         </div>

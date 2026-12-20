@@ -1,4 +1,4 @@
-import { prettyDate, todayLocal } from "@/lib/time";
+import { addDays, dateRange, prettyDate, todayLocal } from "@/lib/time";
 import { createClient } from "@/lib/supabase/server";
 import { getDayPlan, getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
@@ -177,7 +177,7 @@ export default async function WorkoutTodayPage({
       {planMode ? (
         <WeekPlanCard
           mode={planMode}
-          week={status.weekEnded ? status.week + 1 : status.week}
+          week={status.weekEnded || planState.pending?.nextWeek ? status.week + 1 : status.week}
           plan={planState.pending}
           failed={planState.failed}
           big
@@ -185,7 +185,15 @@ export default async function WorkoutTodayPage({
       ) : null}
       {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
       {noteSuggestion ? <InjuryNoteSuggestion suggestion={noteSuggestion} today={today} hasConsent={nb.consent} /> : null}
-      <CoachNotebookRow week={status.week} canAsk={!planMode && status.week > 1} saved={savedCount} />
+      <CoachNotebookRow
+        week={status.week}
+        canAsk={!planMode && (status.week > 1 || today >= status.weekEndsOn)}
+        saved={savedCount}
+        lastDay={today >= status.weekEndsOn}
+        thisRange={dateRange(status.weekStartedOn, status.weekEndsOn)}
+        nextRange={dateRange(addDays(status.weekEndsOn, 1), addDays(status.weekEndsOn, 7))}
+        doneCount={status.doneCount}
+      />
       {/* Week status — the one top band on this screen */}
       <section aria-label="This week" className="band grid grid-cols-3">
         <div className="band-edge px-3.5 py-3">

@@ -118,6 +118,13 @@ export default async function WorkoutReviewPage() {
         .eq("user_id", user.id)
         .eq("proposal_id", prop.id as string);
       const dayIdx = new Map(status.days.map((d) => [d.id, d.day_index]));
+      // The program's own day names ("Instead of Run Day"), not this week's edits.
+      const { data: baseDays } = await supabase
+        .from("program_days")
+        .select("id, label")
+        .eq("user_id", user.id)
+        .eq("program_id", program.id);
+      const baseLabel = new Map((baseDays ?? []).map((d) => [d.id as string, (d.label as string | null) ?? null]));
       const reviewDays: ReviewDay[] = (pdays ?? [])
         .map((d) => {
           const items = parseDayEdits(d.edits);
@@ -125,6 +132,7 @@ export default async function WorkoutReviewPage() {
             id: d.id as string,
             dayIndex: dayIdx.get(d.program_day_id as string) ?? 0,
             label: (d.label as string | null) ?? null,
+            was: baseLabel.get(d.program_day_id as string) ?? null,
             what: (d.what as string | null) ?? "",
             rationale: (d.rationale as string | null) ?? "",
             exercises: items.map((it) => {
@@ -155,6 +163,7 @@ export default async function WorkoutReviewPage() {
         days: reviewDays,
         recap: readRecap(prop.recap),
         planWeek: (prop.plan_week_start as string | null) ?? null,
+        nextWeek: !!prop.plan_week_start && (prop.plan_week_start as string) > status.weekStartedOn,
         currentWeek,
         preparedOn: prop.created_at
           ? prettyDate(localDate(tz, new Date(prop.created_at as string)))
@@ -241,7 +250,7 @@ export default async function WorkoutReviewPage() {
     <div className="space-y-3">
       <WeekReview
         proposal={proposal}
-        week={status?.week ?? 1}
+        week={(status?.week ?? 1) + (proposal?.nextWeek ? 1 : 0)}
         weekComplete={status?.weekComplete ?? false}
         summary={summary}
         loadError={loadError}

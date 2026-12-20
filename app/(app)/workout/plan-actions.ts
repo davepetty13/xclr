@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
-import { getActiveProgram } from "@/lib/programs";
+import { getActiveProgram, getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
 import { addDays, todayLocal } from "@/lib/time";
 import { loadWeek, prepareWeekPlan, previousWeekStart, runWeeklyReview } from "@/lib/weekly-plan";
@@ -48,43 +48,65 @@ export async function buildMyWeekPlan(): Promise<Result> {
   return { ok: true, state: "planned" };
 }
 
-// "Ask the coach again" — redo this week's plan (e.g. after saving an injury
-// to the notebook), even after approving. The new plan replaces any pending
-// one; approving it overwrites this week's coach changes day by day.
+// "Ask the coach again" (e.g. after saving an injury to the notebook), even
+// after approving. The new plan replaces any pending one.
+//  - week already over → start the new week and plan it (same as "Get my plan")
+//  - last day of the week → read this week and plan NEXT week
+//  - mid-week → read last week + this week so far; only the days left change
+// A redo of a week that already has an approved plan never raises a load.
 export async function askCoachAgain(): Promise<Result> {
   const { supabase, user } = await me();
   if (!user) return { ok: false, error: "You're signed out." };
-  const program = await getActiveProgram(supabase, user.id);
-  if (!program) return { ok: false, error: "No active program yet." };
   const tz = await getUserTz(supabase, user.id);
+  const status = await getWeekStatus(supabase, user.id, tz);
+  if (!status) return { ok: false, error: "No active program yet." };
+  const program = status.program;
+  if (status.weekEnded) return prepareMyWeek();
   const wk = await loadWeek(supabase, user.id, program.id, tz);
-  if (wk.week <= 1) return { ok: false, error: "Your coach plans from your first week's logs — try again next week." };
+  const today = todayLocal(tz);
+  const lastDay = today >= status.weekEndsOn;
+  if (wk.week <= 1 && !lastDay) return { ok: false, error: "Your coach plans from your first week's logs — try again at the end of this week." };
+  const nextStart = addDays(status.weekEndsOn, 1);
+  const planWeek = lastDay ? nextStart : wk.startedOn;
+  // Worked out BEFORE the marker goes in (the marker would otherwise be "the last plan").
+  const from = lastDay ? wk.startedOn : await previousWeekStart(supabase, user.id, program.id, wk.startedOn);
   // One at a time: not while a plan is being built or was asked for just now.
   const { data: recent } = await supabase
     .from("progression_proposals")
     .select("id")
     .eq("user_id", user.id)
     .eq("program_id", program.id)
-    .eq("plan_week_start", wk.startedOn)
+    .in("plan_week_start", [wk.startedOn, nextStart])
     .gte("created_at", new Date(Date.now() - 3 * 60_000).toISOString())
     .limit(1);
-  if (recent && recent.length) return { ok: false, error: "Your coach just planned this week. Give it a few minutes." };
+  if (recent && recent.length) return { ok: false, error: "Your coach just planned this. Give it a few minutes." };
   // Marker first, so a second tap (or another tab) is refused while this runs.
   const { data: marker } = await supabase
     .from("progression_proposals")
-    .insert({ user_id: user.id, program_id: program.id, week_start: wk.startedOn, plan_week_start: wk.startedOn, status: "building", summary: "Replanning…" })
+    .insert({ user_id: user.id, program_id: program.id, week_start: from, plan_week_start: planWeek, status: "building", summary: "Replanning…" })
     .select("id")
     .single();
+  if (!marker) return { ok: false, error: "Couldn't start your coach. Try again." };
   let r: Result;
   try {
-    r = await buildMyWeekPlan();
+    const run = lastDay
+      ? await runWeeklyReview(supabase, user.id, { planNext: true, planWeek, deadline: deadlineAfter(AI_BUDGET_SECONDS.review) })
+      : await runWeeklyReview(supabase, user.id, {
+          reviewFrom: from,
+          restOfWeek: true,
+          planWeek,
+          deadline: deadlineAfter(AI_BUDGET_SECONDS.review),
+        });
+    r = run.ok
+      ? { ok: true, state: lastDay ? "planned_next" : "planned" }
+      : { ok: false, error: run.empty ? "Nothing logged yet to plan from." : run.error };
   } catch {
     r = { ok: false, error: "That took too long or the connection dropped. Try again." };
   }
-  if (marker) {
-    if (r.ok) await supabase.from("progression_proposals").delete().eq("id", marker.id as string).eq("user_id", user.id);
-    else await supabase.from("progression_proposals").update({ status: "failed" }).eq("id", marker.id as string).eq("user_id", user.id);
-  }
+  // Always remove the marker: a failed redo must never look like a failed
+  // automatic build (that would trigger a full-week retry).
+  await supabase.from("progression_proposals").delete().eq("id", marker.id as string).eq("user_id", user.id);
+  revalidatePath("/", "layout");
   return r;
 }
 

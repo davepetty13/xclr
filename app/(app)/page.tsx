@@ -285,7 +285,7 @@ export default async function TodayPage() {
       {planMode && status ? (
         <WeekPlanCard
           mode={planMode}
-          week={status.weekEnded ? status.week + 1 : status.week}
+          week={status.weekEnded || planState?.pending?.nextWeek ? status.week + 1 : status.week}
           plan={planState?.pending ?? null}
           failed={planState?.failed ?? false}
         />

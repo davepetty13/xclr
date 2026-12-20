@@ -510,9 +510,37 @@ export function InjuryCheckCard({ inj }: { inj: { id: string; title: string; unt
 }
 
 // ---------- Train: notebook link + "Ask the coach again" ----------
-export function CoachNotebookRow({ week, canAsk, saved }: { week: number; canAsk: boolean; saved: number }) {
+export function CoachNotebookRow({
+  week,
+  canAsk,
+  saved,
+  lastDay,
+  thisRange,
+  nextRange,
+  doneCount,
+}: {
+  week: number;
+  canAsk: boolean;
+  saved: number;
+  lastDay: boolean; // today is the week's last day → the redo plans next week
+  thisRange: string; // "Dec 14–20"
+  nextRange: string; // "Dec 21–27"
+  doneCount: number; // sessions logged this week
+}) {
   const { pending, error, run } = useRun();
   const [asked, setAsked] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  const titleRef = useRef<HTMLParagraphElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const showDone = asked && !pending && !error;
+  useEffect(() => {
+    if (showDone) doneRef.current?.focus();
+  }, [showDone]);
+  useEffect(() => {
+    if (confirming) titleRef.current?.focus();
+  }, [confirming]);
+  const sessions = `${doneCount} session${doneCount === 1 ? "" : "s"}`;
   return (
     <section aria-label="Your coach notebook" className="glass flex flex-col gap-2 px-4 py-3">
       <div className="flex items-center justify-between gap-3">
@@ -526,19 +554,54 @@ export function CoachNotebookRow({ week, canAsk, saved }: { week: number; canAsk
           Open
         </Link>
       </div>
-      {canAsk ? (
-        asked && !pending && !error ? (
-          <p role="status" className="text-xs font-semibold text-ink">
-            Done — check the plan card above to see what changed.
-          </p>
+      {showDone ? (
+        <p role="status" tabIndex={-1} ref={doneRef} className="text-xs font-semibold text-ink">
+          Done — check the plan card above to see what changed.
+        </p>
+      ) : canAsk ? (
+        confirming || pending ? (
+          <div className="flex flex-col gap-2 border-t border-hairline pt-2">
+            <p tabIndex={-1} ref={titleRef} className="text-sm font-bold text-ink">
+              Ask the coach again
+            </p>
+            <p className="text-[13px] leading-snug text-muted">
+              {lastDay ? (
+                <>
+                  This week ({thisRange}) ends <b className="text-ink">today</b>, so your coach plans{" "}
+                  <b className="text-ink">next week, {nextRange}</b>, from this week&apos;s {sessions} and your notebook.
+                </>
+              ) : (
+                <>
+                  Your coach redoes <b className="text-ink">the days left this week</b>, reading last week, this week&apos;s {sessions} so far and
+                  your notebook. Days you&apos;ve done or skipped stay as they are.
+                </>
+              )}
+              {lastDay ? null : " Weights can only stay or come down on a redo."}
+            </p>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => run(askCoachAgain, () => setAsked(true))}
+              className="btn-primary w-full text-sm"
+            >
+              {pending ? "Your coach is planning… (about a minute)" : lastDay ? `Plan ${nextRange} now` : "Redo the rest of this week"}
+            </button>
+            {!pending ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirming(false);
+                  setTimeout(() => triggerRef.current?.focus(), 0);
+                }}
+                className="btn-secondary w-full text-sm"
+              >
+                Not now
+              </button>
+            ) : null}
+          </div>
         ) : (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => run(askCoachAgain, () => setAsked(true))}
-            className="btn-secondary w-full text-sm"
-          >
-            {pending ? "Your coach is replanning… (about a minute)" : `Ask the coach again for Week ${week}`}
+          <button ref={triggerRef} type="button" onClick={() => setConfirming(true)} className="btn-secondary w-full text-sm">
+            {lastDay ? `Plan next week (${nextRange}) now` : `Ask the coach again for Week ${week}`}
           </button>
         )
       ) : null}
