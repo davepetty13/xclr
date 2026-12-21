@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Move3D, Phase } from "@/lib/motion3d/solve";
-import { Exercise3D } from "@/components/app/exercise-3d";
+import { Exercise3D, PhaseSteps } from "@/components/app/exercise-3d";
 
 export type FollowTarget = {
   name: string;
@@ -107,6 +107,7 @@ export function FollowAlong({
   const [secs, setSecs] = useState(0);
   const [sound, setSound] = useState(() => readPref(PREF_KEY, "on") === "on");
   const [phase, setPhase] = useState<Phase | null>(null);
+  const phaseIdx = phase ? move.tempo.indexOf(phase) : -1;
   const [form, setForm] = useState<FollowResult>({ reps: "", load: "", rpe: "" });
   const [restLeft, setRestLeft] = useState(90);
   const [restLen, setRestLen] = useState(90);
@@ -415,9 +416,15 @@ export function FollowAlong({
               </span>
             </div>
           </div>
-          <p className="min-h-[44px] text-sm font-semibold text-ink">
-            {stage === "ready" ? (move.setup[0] ?? "Get ready.") : switching ? "Switch sides." : (phase?.cue ?? "")}
-          </p>
+          {stage === "ready" ? (
+            <p className="min-h-[44px] text-sm font-semibold text-ink">{move.setup[0] ?? "Get ready."}</p>
+          ) : switching ? (
+            <p className="min-h-[44px] text-sm font-bold text-ink">Switch sides.</p>
+          ) : move.loop ? (
+            <p className="min-h-[44px] text-sm font-semibold text-ink">{move.tempo[0]?.cue}</p>
+          ) : (
+            <PhaseSteps move={move} current={phaseIdx} compact />
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" disabled={stage !== "go"} className="btn-secondary text-sm disabled:opacity-55" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
               Pause

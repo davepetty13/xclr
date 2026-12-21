@@ -51,7 +51,11 @@ export function Exercise3D({
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<CamView | null>(initialView ?? move.view);
   const [ready, setReady] = useState(false);
-  const [hud, setHud] = useState<{ label: string; cue: string; rep: number } | null>(null);
+  const [hud, setHud] = useState<{ label: string; cue: string; rep: number; idx: number } | null>(null);
+  // "Slow": half speed, to study the move.
+  const [slow, setSlow] = useState(false);
+  const speedRef = useRef(1);
+  speedRef.current = slow ? 0.5 : 1;
   const [reduced, setReduced] = useState(false);
   const [playAnyway, setPlayAnyway] = useState(false);
   const state = useRef({ yaw: YAW[initialView ?? move.view], target: YAW[initialView ?? move.view], elapsed: 0, last: 0, visible: true });
@@ -150,7 +154,7 @@ export function Exercise3D({
           const dt = Math.min(100, now - st.last);
           st.last = now;
           if (!st.visible) return;
-          if (!pausedRef.current) st.elapsed += dt;
+          if (!pausedRef.current) st.elapsed += dt * speedRef.current;
           // Reduced motion (until Play): a still from the middle of the move.
           // The clock drives phases/reps; reduced motion only freezes what's drawn.
           const f = frameAt(move, st.elapsed);
@@ -166,7 +170,7 @@ export function Exercise3D({
           const sig = `${f.phaseIdx}:${f.rep}`;
           if (sig !== lastSig) {
             lastSig = sig;
-            setHud({ label: f.phase.label, cue: f.phase.cue, rep: f.rep });
+            setHud({ label: f.phase.label, cue: f.phase.cue, rep: f.rep, idx: f.phaseIdx });
             onPhaseRef.current?.(f.phase, f.rep);
           }
         };
@@ -233,12 +237,52 @@ export function Exercise3D({
             {v === "front" ? "Front" : v === "angle" ? "¾" : v === "side" ? "Side" : "Back"}
           </button>
         ))}
+        {showHud ? (
+          <button
+            type="button"
+            aria-pressed={slow}
+            onClick={() => setSlow((x) => !x)}
+            className={`ml-auto min-h-[44px] rounded-control px-3 text-[13px] font-bold ${slow ? "bg-ink text-paper" : "bg-segment text-ink"}`}
+          >
+            Slow
+          </button>
+        ) : null}
       </div>
-      {showHud && hud && !stopped ? (
-        <p className="min-h-[40px] text-[13px] font-semibold text-ink">
-          {hud.cue}
-        </p>
+      {showHud ? (
+        <>
+          {/* All the steps stay still; the one happening now is highlighted. */}
+          <PhaseSteps move={move} current={stopped ? -1 : (hud?.idx ?? -1)} />
+        </>
       ) : null}
     </div>
+  );
+}
+
+// One rep as a fixed list of steps. The step happening now is highlighted, so
+// nothing jumps around while you read. Repeated cues (holds that say the same
+// thing) are listed once.
+export function PhaseSteps({ move, current, compact = false }: { move: Move3D; current: number; compact?: boolean }) {
+  const steps = move.tempo
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }, k, a) => a.findIndex((x) => x.p.cue === p.cue) === k);
+  const curCue = current >= 0 ? move.tempo[current]?.cue : null;
+  return (
+    <ol className={`flex flex-col ${compact ? "gap-1" : "gap-1.5"}`} aria-label="One rep, step by step">
+      {steps.map(({ p, i }) => {
+        const on = curCue === p.cue;
+        return (
+          <li
+            key={i}
+            aria-current={on ? "step" : undefined}
+            className={`grid grid-cols-[76px_1fr] gap-2 rounded-[10px] px-2.5 ${compact ? "py-1.5" : "py-2"} text-[13px] leading-snug transition-colors duration-200 ${
+              on ? "bg-green-soft text-ink" : "text-muted"
+            }`}
+          >
+            <span className={`font-display text-xs font-extrabold tracking-[0.02em] ${on ? "text-green" : "text-muted"}`}>{p.label}</span>
+            <span className={on ? "font-semibold" : ""}>{p.cue}</span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
