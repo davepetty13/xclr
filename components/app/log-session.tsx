@@ -437,7 +437,42 @@ export function LogSession({
 
         {/* Watch how (YouTube search) + Show move (code-drawn demo). Keyed by row
             so switching exercise collapses the demo again. */}
-        <ExerciseHelp key={ex.rowKey} name={ex.name} />
+        <ExerciseHelp
+          key={ex.rowKey}
+          name={ex.name}
+          follow={
+            ex.activity
+              ? null
+              : {
+                  // The next set not logged yet; null when every set is in.
+                  target:
+                    nextEmpty === -1
+                      ? null
+                      : {
+                          name: ex.name,
+                          setIndex: nextEmpty,
+                          sets: count,
+                          repScheme: ex.rep_scheme,
+                          plannedLoad: ex.suggested_load_value,
+                          unit: ex.suggested_load_type === "time_min" ? "min" : loadUnitLabel(ex.suggested_load_type),
+                          timedLoad: ex.suggested_load_type === "time_min",
+                        },
+                  // Fills the set the follow-along showed ("Set 2 of 3"), keeping anything typed there.
+                  onSave: (r, idx) => {
+                    if (idx < 0 || idx >= count) return;
+                    setCells((cur) => {
+                      const prev = cur[key(ex.rowKey, idx)] ?? { load: "", reps: "", rpe: "" };
+                      return {
+                        ...cur,
+                        [key(ex.rowKey, idx)]: { load: r.load || prev.load, reps: r.reps || prev.reps, rpe: r.rpe || prev.rpe },
+                      };
+                    });
+                    setEditing(null);
+                    setMultiN(null);
+                  },
+                }
+          }
+        />
 
         <div className="flex flex-wrap gap-1.5">
           {Array.from({ length: count }).map((_, i) => {
