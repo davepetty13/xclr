@@ -6,8 +6,8 @@
 import type { Kit, Key, Move3D, Phase, V } from "./solve";
 
 // ---------------------------------------------------------------- reference poses
-const HIP: V = [0, 0.93, 0];
-const CHEST: V = [0, 1.42, -0.01];
+const HIP: V = [0, 0.945, 0];
+const CHEST: V = [0, 1.435, -0.01];
 const FOOT: V = [0.12, 0.08, 0];
 const ARMS_DOWN: V = [0.21, 0.76, 0.03];
 
@@ -48,7 +48,7 @@ function hold(c: { into: string; hold: string; out: string; rest: string }, hold
 function gait(run: boolean) {
   return (t: number): Key => {
     const a = t * Math.PI * 2;
-    const stride = run ? 0.42 : 0.3;
+    const stride = 0.3;
     const lift = run ? 0.22 : 0.08;
     const lean = run ? 0.1 : 0.02;
     const bob = run ? 0.03 * Math.abs(Math.sin(a * 2)) : 0.015 * Math.cos(a * 2);
@@ -57,6 +57,8 @@ function gait(run: boolean) {
     const leg = (ph: number): V => {
       const s = Math.sin(a + ph);
       const swing = Math.cos(a + ph) > 0; // moving forward = foot off the ground
+      // Running: the foot lands under the hips and the heel lifts behind.
+      if (run) return [0.11, 0.08 + lift * Math.max(0, Math.cos(a + ph) + 0.35) / 1.35, stride * s - 0.11];
       const y = 0.08 + (swing ? lift * Math.max(0, Math.cos(a + ph)) * (run ? 1 : 0.7) : 0);
       return [0.11, y, stride * s];
     };
@@ -87,8 +89,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["seated dumbbell shoulder press", "dumbbell shoulder press", "seated db press", "db shoulder press", "seated overhead press", "dumbbell overhead press", "seated dumbbell press"],
     view: "angle",
     keys: [
-      seated({ hand: [0.4, 1.19, 0.04], elbow: [0.6, -1, 0.3] }),
-      seated({ hand: [0.12, 1.57, 0.0], elbow: [1, 0, 0.1] }),
+      seated({ arm: { a: [0.85, -0.2, 0.4], b: [0, 1, 0] } }),
+      seated({ arm: { a: [0.25, 1, 0.05], b: [-0.1, 1, 0] } }),
     ],
     tempo: rep({
       go: "Breathe out and press straight up. The weights come a little closer together over your head.",
@@ -114,8 +116,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["cable lateral raise", "single arm cable lateral raise", "single-arm cable lateral raise", "cable side raise"],
     view: "front",
     keys: [
-      stand({ hand: [[0.1, 0.82, 0.12], [-0.38, 1.12, 0.05]], elbow: [[0.6, -1, -0.2], [-0.2, -1, 0]] }),
-      stand({ hand: [[0.66, 1.3, 0.08], [-0.38, 1.12, 0.05]], elbow: [[0.3, -1, -0.3], [-0.2, -1, 0]] }),
+      stand({ arm: [{ a: [0.06, -1, 0.1], b: [-0.05, -1, 0.38] }, null], hand: [[0, 0, 0], [-0.38, 1.12, 0.05]], elbow: [-0.2, -1, 0] }),
+      stand({ arm: [{ a: [1, -0.05, 0.2], b: [0.9, -0.08, 0.5] }, null], hand: [[0, 0, 0], [-0.38, 1.12, 0.05]], elbow: [-0.2, -1, 0] }),
     ],
     tempo: rep({
       go: "Lead with your elbow and raise your arm out to the side, slight bend in the elbow.",
@@ -139,8 +141,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["cable face pull", "face pull", "rope face pull", "face pulls"],
     view: "angle",
     keys: [
-      stand({ hand: [0.08, 1.5, 0.56], elbow: [1, -0.2, 0] }),
-      stand({ hand: [0.27, 1.56, -0.02], elbow: [1, 0.3, -0.5] }),
+      stand({ arm: { a: [-0.1, 0.1, 1], b: [-0.15, 0.1, 1] } }),
+      stand({ arm: { a: [1, 0.05, -0.15], b: [-0.5, 0.85, 0.1] } }),
     ],
     tempo: rep({
       go: "Pull the rope toward your face, splitting the ends apart. Elbows high.",
@@ -165,8 +167,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["machine chest press", "chest press machine", "seated chest press", "chest press"],
     view: "angle",
     keys: [
-      seated({ hand: [0.26, 1.0, 0.14], elbow: [1, -0.5, -0.4] }),
-      seated({ hand: [0.21, 1.02, 0.58], elbow: [1, -0.6, 0] }),
+      seated({ arm: { a: [0.75, -0.45, -0.35], b: [0, 0.1, 1] } }),
+      seated({ arm: { a: [0.15, -0.25, 1], b: [-0.12, 0, 1] } }),
     ],
     tempo: rep({
       go: "Breathe out and push the handles forward until your arms are almost straight.",
@@ -174,7 +176,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Let the handles come back slowly for 2 seconds.",
       start: "Handles beside your chest, elbows a little below your shoulders.",
     }, ["PUSH", "SQUEEZE", "RETURN", "START"]),
-    kit: [...seat(), backPad(-0.25, 0, 0.85, 0.9), { k: "box", size: [0.05, 0.9, 0.05], at: [0.5, 0.75, 0.3], tone: "dark" }, { k: "box", size: [0.05, 0.9, 0.05], at: [-0.5, 0.75, 0.3], tone: "dark" }, { k: "follow", of: "hands", size: [0.6, 0.03, 0.03], tone: "dark" }],
+    kit: [...seat(), backPad(-0.25, 0, 0.85, 0.9), { k: "grip", axis: "side", pivot: [0.52, 1.75, 0.1] }],
     muscles: ["chest", "triceps", "delts"],
     setup: [
       "Set the seat so the handles line up with the middle of your chest.",
@@ -190,8 +192,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["incline dumbbell press", "incline db press", "incline dumbbell bench press", "incline press"],
     view: "side",
     keys: [
-      { hip: [0, 0.6, -0.08], chest: [0, 0.86, -0.5], hand: [0.29, 0.98, -0.36], foot: [0.2, 0.08, 0.42], elbow: [0.8, -1, 0] },
-      { hip: [0, 0.6, -0.08], chest: [0, 0.86, -0.5], hand: [0.12, 1.38, -0.32], foot: [0.2, 0.08, 0.42], elbow: [1, 0, 0] },
+      { hip: [0, 0.6, -0.08], chest: [0, 0.86, -0.5], hand: ARMS_DOWN, foot: [0.2, 0.08, 0.42], arm: { a: [0.7, -0.6, 0.35], b: [0, 1, 0] } },
+      { hip: [0, 0.6, -0.08], chest: [0, 0.86, -0.5], hand: ARMS_DOWN, foot: [0.2, 0.08, 0.42], arm: { a: [0.12, 1, 0.1], b: [-0.1, 1, 0] } },
     ],
     tempo: rep({
       go: "Breathe out and press up over your upper chest, weights coming a little closer.",
@@ -210,7 +212,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Bench too steep (it turns into a shoulder press) — about 30°", "Elbows straight out to the sides — angle them down a little", "Bouncing at the bottom — pause, then press"],
     breathe: "Out as you press, in as you lower.",
-    lookAt: [0, 0.8, -0.2],
   },
   {
     key: "pec-deck",
@@ -218,8 +219,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["pec deck", "pec deck / cable fly", "cable fly", "machine fly", "pec deck fly", "cable chest fly", "cable crossover"],
     view: "angle",
     keys: [
-      seated({ hand: [0.58, 1.12, -0.02], elbow: [0.6, -0.6, -0.6] }),
-      seated({ hand: [0.09, 1.12, 0.42], elbow: [0.9, -0.6, -0.2] }),
+      seated({ arm: { a: [1, -0.1, -0.1], b: [0.92, -0.05, 0.4] } }),
+      seated({ arm: { a: [-0.1, -0.1, 1], b: [-0.42, -0.05, 0.9] } }),
     ],
     tempo: rep({
       go: "Bring your arms together in front of your chest, like hugging a tree.",
@@ -227,7 +228,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Open your arms slowly for 2 seconds until you feel a stretch.",
       start: "Arms open wide at chest height, soft bend in the elbows.",
     }, ["SQUEEZE", "HOLD", "OPEN", "START"]),
-    kit: [...seat(), backPad(-0.25, 0, 0.85, 0.9), { k: "follow", of: "hands", size: [0.04, 0.24, 0.04], offset: [0, -0.02, 0], tone: "dark" }],
+    kit: [...seat(), backPad(-0.25, 0, 0.85, 0.9), { k: "grip", axis: "up" }],
     muscles: ["chest", "delts"],
     setup: [
       "Set the seat so the handles are at chest height. Sit with your back on the pad.",
@@ -245,8 +246,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["chest-supported dumbbell row", "chest supported dumbbell row", "incline dumbbell row", "chest supported row", "seal row", "incline bench row"],
     view: "side",
     keys: [
-      { hip: [0, 0.74, -0.44], chest: [0, 1.06, -0.06], hand: [0.22, 0.48, 0.0], foot: [0.16, 0.08, -0.82], elbow: [0.3, 0, -1], knee: [0, -0.3, 1] },
-      { hip: [0, 0.74, -0.44], chest: [0, 1.06, -0.06], hand: [0.22, 0.83, -0.22], foot: [0.16, 0.08, -0.82], elbow: [0.3, 0, -1], knee: [0, -0.3, 1] },
+      { hip: [0, 0.74, -0.44], chest: [0, 1.06, -0.06], hand: ARMS_DOWN, foot: [0.16, 0.08, -0.82], knee: [0, -0.3, 1], arm: { a: [0.05, -1, 0], b: [0, -1, 0] } },
+      { hip: [0, 0.74, -0.44], chest: [0, 1.06, -0.06], hand: ARMS_DOWN, foot: [0.16, 0.08, -0.82], knee: [0, -0.3, 1], arm: { a: [0.3, 0.15, -0.95], b: [-0.05, -1, 0.05] } },
     ],
     tempo: rep({
       go: "Pull the weights up toward your hips, elbows going back past your body.",
@@ -255,7 +256,7 @@ export const MOVES_3D: Move3D[] = [
       start: "Chest on the pad, arms hanging straight down, palms facing each other.",
     }, ["PULL", "SQUEEZE", "LOWER", "START"]),
     db: "neutral",
-    kit: [{ k: "box", size: [0.36, 0.07, 0.78], at: [0, 0.82, -0.25], rx: -37, tone: "pad" }, { k: "box", size: [0.08, 0.55, 0.08], at: [0, 0.27, -0.3], tone: "dark" }],
+    kit: [{ k: "box", size: [0.26, 0.07, 0.5], at: [0, 0.83, -0.125], rx: -40, tone: "pad" }, { k: "box", size: [0.08, 0.76, 0.08], at: [0, 0.38, -0.125], tone: "dark" }],
     muscles: ["lats", "upperback", "biceps"],
     setup: [
       "Set a bench to about 30–45°. Lie face down with your chest on the pad and your chin just over the top.",
@@ -263,7 +264,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Lifting your chest off the pad to swing — keep it glued down", "Shrugging up to your ears — pull with the elbows", "Cutting the stretch short — let your arms go fully straight"],
     breathe: "Out as you pull, in as you lower.",
-    lookAt: [0, 0.75, -0.25],
   },
   {
     key: "lat-pulldown",
@@ -271,8 +271,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["lat pulldown", "lat pull-down", "wide grip lat pulldown", "cable pulldown", "pulldown"],
     view: "angle",
     keys: [
-      seated({ chest: [0, 1.05, -0.09], hand: [0.42, 1.64, 0.06], elbow: [1, 0, -0.2], foot: [0.17, 0.08, 0.38] }),
-      seated({ chest: [0, 1.04, -0.12], hand: [0.42, 1.17, 0.1], elbow: [0.6, -1, -0.6], foot: [0.17, 0.08, 0.38] }),
+      seated({ chest: [0, 1.05, -0.09], hand: [0.42, 1.485, 0.03], elbow: [0.5, -1, -0.3], foot: [0.17, 0.08, 0.38] }),
+      seated({ chest: [0, 1.04, -0.12], hand: [0.42, 1.02, 0.05], elbow: [0.5, -1, -0.3], foot: [0.17, 0.08, 0.38] }),
     ],
     tempo: rep({
       go: "Pull the bar down to your upper chest, driving your elbows down toward your hips.",
@@ -280,7 +280,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Let the bar go up slowly for 2 seconds until your arms are straight.",
       start: "Arms straight up, hands wider than your shoulders. Lean back just a little.",
     }, ["PULL", "SQUEEZE", "RETURN", "START"]),
-    kit: [...seat(), { k: "box", size: [0.4, 0.08, 0.1], at: [0, 0.72, 0.24], tone: "pad" }, { k: "cable", from: [0, 2.3, 0.08], to: "mid", tower: false }, { k: "bar", between: "hands", len: 1.15 }],
+    kit: [...seat(), { k: "box", size: [0.4, 0.08, 0.1], at: [0, 0.635, 0.24], tone: "pad" }, { k: "cable", from: [0, 2.3, 0.08], to: "mid", tower: false }, { k: "bar", between: "hands", len: 1.15 }],
     muscles: ["lats", "biceps"],
     setup: [
       "Set the knee pad so your thighs are snug under it. Feet flat.",
@@ -289,8 +289,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Leaning way back to yank it down — lighter, stay almost upright", "Pulling behind your neck — always to the front", "Letting the weight jerk your arms up — control it"],
     breathe: "Out as you pull, in as you let it up.",
-    lookAt: [0, 1.05, 0],
-    zoom: 1.1,
   },
   {
     key: "seated-cable-row",
@@ -298,8 +296,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["seated cable row", "seated cable row (neutral grip)", "cable row", "low row", "seated row"],
     view: "side",
     keys: [
-      { hip: [0, 0.48, -0.05], chest: [0, 0.97, 0.02], hand: [0.08, 0.82, 0.6], foot: [0.14, 0.32, 0.72], elbow: [0.5, -1, 0], knee: [0, 0.2, 1] },
-      { hip: [0, 0.48, -0.05], chest: [0, 0.97, -0.04], hand: [0.12, 0.82, 0.1], foot: [0.14, 0.32, 0.72], elbow: [0.3, -0.2, -1], knee: [0, 0.2, 1] },
+      { hip: [0, 0.48, -0.05], chest: [0, 0.97, 0.02], foot: [0.14, 0.32, 0.72], hand: [0.1, 0.84, 0.54], elbow: [0.2, -1, -0.3], knee: [0, 0.2, 1], toe: [0, 0.866, 0.5] },
+      { hip: [0, 0.48, -0.05], chest: [0, 0.97, -0.04], foot: [0.14, 0.32, 0.72], hand: [0.1, 0.71, 0.12], elbow: [0.2, -1, -0.3], knee: [0, 0.2, 1], toe: [0, 0.866, 0.5] },
     ],
     tempo: rep({
       go: "Pull the handle to your upper stomach, elbows sliding back along your sides.",
@@ -307,7 +305,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Let your arms go forward slowly for 2 seconds. Body stays upright.",
       start: "Sit tall, knees soft, arms straight in front of you.",
     }, ["PULL", "SQUEEZE", "RETURN", "START"]),
-    kit: [...seat(-0.02, 0.38), { k: "box", size: [0.42, 0.3, 0.05], at: [0, 0.3, 0.8], rx: -15, tone: "dark" }, { k: "cable", from: [0, 0.75, 1.25], to: "mid", tower: true }, { k: "rope", at: "hands" }],
+    kit: [...seat(-0.02, 0.38), { k: "box", size: [0.42, 0.3, 0.05], at: [0, 0.34, 0.83], rx: 30, tone: "dark" }, { k: "cable", from: [0, 0.75, 1.25], to: "mid", tower: true }, { k: "vbar", at: "hands" }],
     muscles: ["lats", "upperback", "biceps"],
     setup: [
       "Sit on the bench with your feet on the foot plates, knees slightly bent.",
@@ -315,7 +313,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Rocking back and forth to move the weight — stay still from the hips", "Rounding your back on the way forward — chest stays up", "Shrugging — pull with the elbows"],
     breathe: "Out as you pull, in as you return.",
-    lookAt: [0, 0.75, 0.3],
   },
   {
     key: "assisted-pull-up",
@@ -323,8 +320,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["assisted pull-up", "assisted pull up", "machine assisted pull-up"],
     view: "angle",
     keys: [
-      { hip: [0, 1.1, 0.02], chest: [0, 1.58, 0], hand: [0.4, 2.12, 0.02], foot: [0.11, 0.84, -0.36], elbow: [1, 0, -0.2], knee: [0, -0.4, 1] },
-      { hip: [0, 1.54, 0.04], chest: [0, 2.01, -0.03], hand: [0.4, 2.12, 0.02], foot: [0.11, 1.28, -0.34], elbow: [0.5, -1, -0.5], knee: [0, -0.4, 1] },
+      { hip: [0, 1.19, -0.03], chest: [0, 1.67, -0.04], hand: [0.4, 2.12, 0.08], foot: [0.11, 0.93, -0.41], elbow: [0.5, -1, -0.3], knee: [0, -0.4, 1] },
+      { hip: [0, 1.54, -0.06], chest: [0, 2.02, -0.11], hand: [0.4, 2.12, 0.08], foot: [0.11, 1.28, -0.44], elbow: [0.5, -1, -0.3], knee: [0, -0.4, 1] },
     ],
     tempo: rep({
       go: "Pull your chest up toward the bar, elbows driving down to your sides.",
@@ -332,7 +329,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Lower slowly for 2 seconds until your arms are straight.",
       start: "Hang with straight arms, knees on the pad.",
     }, ["PULL", "TOP", "LOWER", "START"]),
-    kit: [{ k: "box", size: [1.3, 0.04, 0.04], at: [0, 2.12, 0.02], tone: "dark" }, { k: "follow", of: "knees", size: [0.4, 0.06, 0.3], offset: [0, -0.07, 0], tone: "pad" }],
+    kit: [{ k: "box", size: [1.3, 0.04, 0.04], at: [0, 2.12, 0.08], tone: "dark" }, { k: "follow", of: "knees", size: [0.4, 0.06, 0.3], offset: [0, -0.07, 0], tone: "pad" }],
     muscles: ["lats", "biceps", "upperback"],
     setup: [
       "Set the assist weight (more weight = more help). Step up and kneel on the pad.",
@@ -340,8 +337,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Kicking or swinging — keep your body still", "Half reps — go all the way down to straight arms", "Neck craning to reach the bar — pull your chest up instead"],
     breathe: "Out as you pull, in as you lower.",
-    lookAt: [0, 1.45, 0],
-    zoom: 1.2,
   },
 
   // ── Arms ────────────────────────────────────────────────────────────────
@@ -351,8 +346,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["dumbbell hammer curl", "hammer curl", "db hammer curl", "hammer curls"],
     view: "angle",
     keys: [
-      stand({ hand: [0.21, 0.78, 0.04], elbow: [0, -1, -0.6] }),
-      stand({ hand: [0.2, 1.22, 0.2], elbow: [0, -1, -0.8] }),
+      stand({ arm: { a: [0.06, -1, 0], b: [0.02, -1, 0.08] } }),
+      stand({ arm: { a: [0.06, -1, 0], b: [-0.02, 0.7, 0.7] } }),
     ],
     tempo: rep({
       go: "Curl the weights up, thumbs pointing up the whole time.",
@@ -372,8 +367,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["incline dumbbell curl", "incline db curl", "incline curl", "seated incline curl"],
     view: "side",
     keys: [
-      { hip: [0, 0.58, -0.08], chest: [0, 1.0, -0.33], hand: [0.25, 0.6, -0.3], foot: [0.18, 0.08, 0.42], elbow: [0, -1, -0.4] },
-      { hip: [0, 0.58, -0.08], chest: [0, 1.0, -0.33], hand: [0.24, 1.0, -0.12], foot: [0.18, 0.08, 0.42], elbow: [0, -1, -0.6] },
+      { hip: [0, 0.58, -0.08], chest: [0, 1.0, -0.33], hand: ARMS_DOWN, foot: [0.18, 0.08, 0.42], arm: { a: [0.3, -1, 0], b: [0.1, -1, 0.06] } },
+      { hip: [0, 0.58, -0.08], chest: [0, 1.0, -0.33], hand: ARMS_DOWN, foot: [0.18, 0.08, 0.42], arm: { a: [0.3, -1, 0], b: [0.1, 0.8, 0.6] } },
     ],
     tempo: rep({
       go: "Curl up without moving your upper arms — they stay hanging back.",
@@ -382,7 +377,7 @@ export const MOVES_3D: Move3D[] = [
       start: "Lean back on the bench, arms hanging straight down behind your body, palms forward.",
     }, ["CURL", "SQUEEZE", "LOWER", "START"]),
     db: "lat",
-    kit: [...seat(0, 0.45), { k: "box", size: [0.36, 0.07, 0.8], at: [0, 0.8, -0.32], rx: 58, tone: "pad" }],
+    kit: [...seat(0, 0.45), { k: "box", size: [0.28, 0.07, 0.8], at: [0, 0.8, -0.32], rx: 58, tone: "pad" }],
     muscles: ["biceps"],
     setup: [
       "Set a bench to about 45–60°. Sit back with your back and head on the pad.",
@@ -390,7 +385,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Elbows swinging forward — upper arms stay still", "Shoulders lifting off the pad — keep your back and shoulders on the bench", "Going too heavy — this one is hard, start light"],
     breathe: "Out as you curl, in as you lower.",
-    lookAt: [0, 0.75, -0.1],
   },
   {
     key: "rope-triceps-pushdown",
@@ -398,8 +392,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["rope triceps pushdown", "triceps pushdown", "rope pushdown", "cable pushdown", "tricep pushdown"],
     view: "side",
     keys: [
-      stand({ chest: [0, 1.41, 0.06], hand: [0.08, 1.2, 0.26], elbow: [0.2, -1, -1] }),
-      stand({ chest: [0, 1.41, 0.06], hand: [0.15, 0.86, 0.17], elbow: [0.2, 0, -1] }),
+      stand({ chest: [0, 1.43, 0.06], arm: { a: [0.04, -1, 0.08], b: [-0.35, 0.5, 0.85] } }),
+      stand({ chest: [0, 1.43, 0.06], arm: { a: [0.04, -1, 0.08], b: [0.04, -1, 0.12] } }),
     ],
     tempo: rep({
       go: "Push the rope down until your arms are straight, spreading the ends apart.",
@@ -419,24 +413,23 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["overhead cable triceps extension", "overhead triceps extension", "cable overhead extension", "overhead rope extension"],
     view: "side",
     keys: [
-      { hip: [0, 0.92, 0], chest: [0, 1.38, 0.14], hand: [0.08, 1.48, -0.1], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.32]], elbow: [0.3, 1, 0.3] },
-      { hip: [0, 0.92, 0], chest: [0, 1.38, 0.14], hand: [0.1, 1.78, 0.42], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.32]], elbow: [0.3, 1, -0.2] },
+      { hip: [0, 0.9, 0], chest: [0, 1.37, 0.14], hand: ARMS_DOWN, foot: [[0.12, 0.08, 0.25], [-0.12, 0.08, -0.25]], arm: { a: [0.02, 0.85, 0.53], b: [-0.35, -0.05, -0.93] } },
+      { hip: [0, 0.9, 0], chest: [0, 1.37, 0.14], hand: ARMS_DOWN, foot: [[0.12, 0.08, 0.25], [-0.12, 0.08, -0.25]], arm: { a: [0.02, 0.85, 0.53], b: [0, 0.85, 0.55] } },
     ],
     tempo: rep({
-      go: "Straighten your arms up and forward. Only the forearms move.",
+      go: "Straighten your arms up and forward. Only your forearms move — elbows stay still.",
       top: "Arms straight past your head, squeeze.",
       back: "Bend your elbows slowly for 2 seconds, hands back behind your head.",
       start: "Facing away from the machine, rope behind your head, elbows pointing forward.",
     }, ["EXTEND", "SQUEEZE", "RETURN", "START"]),
-    kit: [{ k: "cable", from: [0, 1.3, -0.75], to: "mid", tower: true }, { k: "rope", at: "hands" }],
+    kit: [{ k: "cable", from: [0, 1.7, -0.8], to: "mid", tower: true }, { k: "rope", at: "hands" }],
     muscles: ["triceps"],
     setup: [
-      "Set the pulley at about chest height with the rope. Turn your back to the machine, rope over your head.",
+      "Set the pulley at about head height with the rope. Turn your back to the machine and hold the rope behind your head.",
       "Step forward into a split stance, lean forward a little, elbows pointing forward beside your head.",
     ],
     mistakes: ["Elbows flaring wide — keep them close to your head", "Arching your lower back — brace and lean from the hips", "Moving the upper arms — only the forearms move"],
     breathe: "Out as you extend, in as you return.",
-    lookAt: [0, 1.15, 0],
   },
 
   // ── Legs ────────────────────────────────────────────────────────────────
@@ -446,8 +439,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["dumbbell goblet squat", "goblet squat", "kettlebell goblet squat", "db goblet squat"],
     view: "angle",
     keys: [
-      stand({ foot: [0.16, 0.08, 0], hand: [0.09, 1.24, 0.2], elbow: [0.1, -1, 0.2], toe: [0.25, 0, 1] }),
-      { hip: [0, 0.52, -0.2], chest: [0, 0.98, -0.02], foot: [0.16, 0.08, 0], hand: [0.09, 0.84, 0.2], elbow: [0.2, -1, 0.3], knee: [0.45, 0, 1], toe: [0.25, 0, 1] },
+      stand({ foot: [0.16, 0.08, 0], hand: [0.09, 1.25, 0.14], elbow: [0.1, -1, 0.2], toe: [0.25, 0, 1] }),
+      { hip: [0, 0.52, -0.2], chest: [0, 0.98, -0.02], foot: [0.16, 0.08, 0], hand: [0.09, 0.77, 0.055], elbow: [0, -1, 0], knee: [0.45, 0, 1], toe: [0.25, 0, 1] },
     ],
     tempo: rep({
       go: "Sit down slowly for 2–3 seconds, knees following your toes, chest up. Breathe in.",
@@ -458,7 +451,7 @@ export const MOVES_3D: Move3D[] = [
     kb: true,
     muscles: ["quads", "glutes"],
     setup: [
-      "Hold one dumbbell upright against your chest, hands cupping the top end.",
+      "Hold one dumbbell upright against your chest, both hands around it.",
       "Feet shoulder-width, toes turned out a little.",
     ],
     mistakes: ["Knees caving in — push them out over your toes", "Heels lifting — sit back more, feet a bit wider", "Back rounding at the bottom — go only as deep as you can stay flat"],
@@ -470,8 +463,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["hack squat or smith machine squat", "smith machine squat", "hack squat", "smith squat", "machine squat"],
     view: "angle",
     keys: [
-      stand({ foot: [0.17, 0.08, 0.1], hand: [0.42, 1.4, -0.07], elbow: [0.4, -1, -0.5], toe: [0.2, 0, 1] }),
-      { hip: [0, 0.55, -0.12], chest: [0, 1.0, 0.02], foot: [0.17, 0.08, 0.1], hand: [0.42, 0.98, -0.05], elbow: [0.4, -1, -0.5], knee: [0.35, 0, 1], toe: [0.2, 0, 1] },
+      { hip: [0, 0.935, 0], chest: [0, 1.425, 0], foot: [0.17, 0.08, 0.1], hand: [0.42, 1.39, -0.12], elbow: [0.3, -1, -0.4], toe: [0.2, 0, 1] },
+      { hip: [0, 0.54, -0.16], chest: [0, 1.0, 0], foot: [0.17, 0.08, 0.1], hand: [0.42, 0.99, -0.12], elbow: [0.3, -1, -0.4], knee: [0.35, 0, 1], toe: [0.2, 0, 1] },
     ],
     tempo: rep({
       go: "Bend your knees and hips slowly for 2–3 seconds. Breathe in.",
@@ -479,7 +472,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Drive up through your whole foot until you're standing. Breathe out.",
       start: "Stand tall, knees not locked.",
     }, ["DOWN", "BOTTOM", "UP", "TOP"], [2200, 500, 1000, 600]),
-    kit: [{ k: "bar", between: "hands", len: 1.5 }, { k: "box", size: [0.06, 2.1, 0.06], at: [0.8, 1.05, -0.06], tone: "dark" }, { k: "box", size: [0.06, 2.1, 0.06], at: [-0.8, 1.05, -0.06], tone: "dark" }],
+    kit: [{ k: "bar", between: "hands", len: 1.5 }, { k: "box", size: [0.06, 2.1, 0.06], at: [0.8, 1.05, -0.12], see: true }, { k: "box", size: [0.06, 2.1, 0.06], at: [-0.8, 1.05, -0.12], see: true }],
     muscles: ["quads", "glutes"],
     setup: [
       "Set the safety stops just below the lowest point you'll squat to.",
@@ -496,8 +489,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["dumbbell romanian deadlift", "db romanian deadlift", "romanian deadlift", "dumbbell rdl", "db rdl", "rdl"],
     view: "side",
     keys: [
-      stand({ hand: [0.15, 0.8, 0.08], elbow: [0.2, -1, -0.3], foot: [0.11, 0.08, 0] }),
-      { hip: [0, 0.84, -0.34], chest: [0, 1.1, 0.12], hand: [0.15, 0.48, 0.1], foot: [0.11, 0.08, 0], elbow: [0.2, -1, -0.3], knee: [0, 0, 1] },
+      stand({ foot: [0.11, 0.08, 0], arm: { a: [-0.08, -1, 0.26], b: [-0.05, -1, 0.26] } }),
+      { hip: [0, 0.84, -0.34], chest: [0, 1.0, 0.12], knee: [0.1, 0.9, 0.5], hand: ARMS_DOWN, foot: [0.11, 0.08, 0], arm: { a: [-0.08, -1, 0], b: [-0.05, -1, 0] } },
     ],
     tempo: rep({
       go: "Push your hips back slowly for 2–3 seconds, weights sliding down your legs. Back flat.",
@@ -517,8 +510,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["leg press", "45 degree leg press", "machine leg press", "seated leg press"],
     view: "side",
     keys: [
-      { hip: [0, 0.55, -0.15], chest: [0, 0.86, -0.53], hand: [0.3, 0.55, -0.1], foot: [0.15, 1.18, 0.52], elbow: [0.4, -1, 0], knee: [0, 0.5, 1], toe: [0, 0.7, 0.7] },
-      { hip: [0, 0.55, -0.15], chest: [0, 0.86, -0.53], hand: [0.3, 0.55, -0.1], foot: [0.15, 0.95, 0.24], elbow: [0.4, -1, 0], knee: [0, 0.5, 1], toe: [0, 0.7, 0.7] },
+      { hip: [0, 0.55, -0.15], chest: [0, 0.86, -0.53], hand: [0.3, 0.55, -0.1], elbow: [0.4, -1, 0], knee: [0.1, 0.5, 1], toe: [0, 0.77, -0.64], foot: [0.15, 1.13, 0.475] },
+      { hip: [0, 0.55, -0.15], chest: [0, 0.86, -0.53], hand: [0.3, 0.55, -0.1], elbow: [0.4, -1, 0], knee: [0.1, 0.5, 1], toe: [0, 0.77, -0.64], foot: [0.15, 0.93, 0.236] },
     ],
     tempo: rep({
       go: "Bend your knees slowly for 2–3 seconds toward your chest.",
@@ -526,7 +519,7 @@ export const MOVES_3D: Move3D[] = [
       back: "Push the platform away through your whole foot until your legs are almost straight.",
       start: "Legs almost straight — don't lock your knees.",
     }, ["LOWER", "BOTTOM", "PUSH", "TOP"], [2300, 500, 1000, 400]),
-    kit: [{ k: "box", size: [0.45, 0.07, 0.5], at: [0, 0.44, -0.12], rx: 10, tone: "pad" }, { k: "box", size: [0.45, 0.07, 0.62], at: [0, 0.66, -0.47], rx: 52, tone: "pad" }, { k: "follow", of: "feet", size: [0.6, 0.6, 0.05], offset: [0, 0.05, 0.08], rx: -45, tone: "dark" }],
+    kit: [{ k: "box", size: [0.45, 0.07, 0.5], at: [0, 0.44, -0.12], rx: 10, tone: "pad" }, { k: "box", size: [0.45, 0.07, 0.62], at: [0, 0.625, -0.47], rx: 39, tone: "pad" }, { k: "follow", of: "feet", size: [0.6, 0.6, 0.05], offset: [0, 0.11, 0.03], rx: -40, tone: "dark" }],
     muscles: ["quads", "glutes"],
     setup: [
       "Sit with your back flat on the pad. Feet shoulder-width in the middle of the platform.",
@@ -535,7 +528,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Lower back lifting off the pad at the bottom — don't go as deep", "Locking your knees at the top", "Heels coming off the platform — feet a bit higher"],
     breathe: "In as you lower, out as you push.",
-    lookAt: [0, 0.75, 0],
   },
   {
     key: "seated-leg-curl",
@@ -543,8 +535,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["seated leg curl", "leg curl", "seated hamstring curl", "hamstring curl"],
     view: "side",
     keys: [
-      seated({ hand: [0.26, 0.62, 0.02], foot: [0.14, 0.52, 0.86], knee: [0, 1, 0.2] }),
-      seated({ hand: [0.26, 0.62, 0.02], foot: [0.14, 0.18, 0.28], knee: [0, 1, 0.2] }),
+      seated({ hand: [0.26, 0.62, 0.02], leg: { a: [0.08, -0.05, 1], b: [0, -0.1, 1] } }),
+      seated({ hand: [0.26, 0.62, 0.02], leg: { a: [0.08, -0.05, 1], b: [0, -0.9, -0.4] } }),
     ],
     tempo: rep({
       go: "Bend your knees to pull the pad down and under the seat.",
@@ -552,12 +544,11 @@ export const MOVES_3D: Move3D[] = [
       back: "Let the pad go up slowly for 2 seconds.",
       start: "Legs almost straight, pad just above your heels.",
     }, ["CURL", "SQUEEZE", "RETURN", "START"]),
-    kit: [...seat(), backPad(-0.25, -8, 0.8, 0.88), { k: "follow", of: "ankles", size: [0.42, 0.08, 0.08], offset: [0, 0.07, 0], tone: "pad" }, { k: "box", size: [0.42, 0.08, 0.1], at: [0, 0.68, 0.3], tone: "pad" }],
+    kit: [...seat(), backPad(-0.25, -8, 0.8, 0.88), { k: "follow", of: "ankles", size: [0.42, 0.08, 0.08], heel: 0.09, tone: "pad" }, { k: "box", size: [0.42, 0.08, 0.1], at: [0, 0.655, 0.3], tone: "pad" }],
     muscles: ["hams"],
     setup: ["Set the back pad so your knees line up with the machine's pivot.", "Lower pad just above your heels; thigh pad snug on your thighs."],
     mistakes: ["Hips lifting off the seat — tighten the thigh pad", "Letting the weight snap back — control it", "Pointing your toes — keep them pulled up"],
     breathe: "Out as you curl, in as you return.",
-    lookAt: [0, 0.6, 0.2],
   },
   {
     key: "seated-calf-raise",
@@ -574,12 +565,11 @@ export const MOVES_3D: Move3D[] = [
       back: "Lower slowly for 2 seconds until your heels drop below the step.",
       start: "Heels down, feel the stretch in your calves.",
     }, ["RAISE", "HOLD", "LOWER", "STRETCH"]),
-    kit: [...seat(), { k: "box", size: [0.42, 0.12, 0.12], at: [0, 0.14, 0.48], tone: "dark" }, { k: "follow", of: "knees", size: [0.42, 0.07, 0.12], offset: [0, 0.08, -0.04], tone: "pad" }],
+    kit: [...seat(), { k: "box", size: [0.42, 0.12, 0.12], at: [0, 0.14, 0.57], tone: "dark" }, { k: "follow", of: "knees", size: [0.42, 0.07, 0.12], offset: [0, 0.08, -0.04], tone: "pad" }],
     muscles: ["calves"],
     setup: ["Sit with the pad on your lower thighs and the balls of your feet on the step.", "Release the safety and let your heels drop."],
     mistakes: ["Bouncing at the bottom — pause in the stretch", "Half reps — all the way up and down", "Rolling to the outside of your feet — press through the big toe"],
     breathe: "Out as you raise, in as you lower.",
-    lookAt: [0, 0.45, 0.2],
   },
   {
     key: "single-leg-calf-raise",
@@ -588,8 +578,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["standing single-leg calf raise", "single leg calf raise", "single-leg calf raise", "standing calf raise", "calf raise", "calf raises"],
     view: "side",
     keys: [
-      stand({ hip: [0, 1.03, 0], chest: [0, 1.52, -0.01], foot: [[0.1, 0.2, 0], [-0.08, 0.56, -0.25]], hand: [[0.22, 0.86, 0.03], [-0.3, 1.34, 0.55]], knee: [[0, 0, 1], [0, 0, 1]], elbow: [[0, -1, 0], [-0.3, -1, 0]], toe: [[0, 0.35, 1], [0, -0.5, -1]] }),
-      stand({ hip: [0, 1.11, 0], chest: [0, 1.6, -0.01], foot: [[0.1, 0.28, 0.02], [-0.08, 0.64, -0.25]], hand: [[0.22, 0.94, 0.03], [-0.3, 1.36, 0.55]], knee: [[0, 0, 1], [0, 0, 1]], elbow: [[0, -1, 0], [-0.3, -1, 0]], toe: [[0, -0.5, 1], [0, -0.5, -1]] }),
+      stand({ hip: [0, 1.067, 0], chest: [0, 1.557, -0.01], foot: [[0.1, 0.2, 0], [-0.08, 0.56, -0.25]], arm: [{ a: [0.08, -1, 0], b: [0.03, -1, 0.06] }, null], hand: [[0, 0, 0], [-0.3, 1.45, 0.45]], elbow: [-0.3, -1, 0], toe: [[0, 0.35, 1], [0, -0.5, -1]] }),
+      stand({ hip: [0, 1.167, 0], chest: [0, 1.657, -0.01], foot: [[0.1, 0.3, 0.015], [-0.08, 0.66, -0.25]], arm: [{ a: [0.08, -1, 0], b: [0.03, -1, 0.06] }, null], hand: [[0, 0, 0], [-0.3, 1.45, 0.45]], elbow: [-0.3, -1, 0], toe: [[0, -0.5, 1], [0, -0.5, -1]] }),
     ],
     tempo: rep({
       go: "Push up onto the ball of your foot as high as you can.",
@@ -597,13 +587,11 @@ export const MOVES_3D: Move3D[] = [
       back: "Lower slowly for 2 seconds, heel dropping below the step.",
       start: "Heel down for a stretch, hand on the wall for balance.",
     }, ["RAISE", "HOLD", "LOWER", "STRETCH"]),
-    kit: [{ k: "box", size: [0.4, 0.12, 0.3], at: [0, 0.06, 0.22], tone: "dark" }, { k: "box", size: [1.2, 1.9, 0.05], at: [0, 0.95, 0.6], see: true }],
+    kit: [{ k: "box", size: [0.4, 0.19, 0.3], at: [0, 0.095, 0.23], tone: "dark" }, { k: "box", size: [1.2, 1.9, 0.05], at: [0, 0.95, 0.51], see: true }],
     muscles: ["calves"],
     setup: ["Stand on a step on the ball of one foot, heel hanging off. Other foot hooked behind.", "One hand on the wall for balance (hold a dumbbell in the other if it's easy)."],
     mistakes: ["Bouncing — slow down and pause at the bottom", "Bending the knee to push — keep the leg straight", "Leaning on the wall — it's only for balance"],
     breathe: "Out as you raise, in as you lower.",
-    lookAt: [0, 0.95, 0.1],
-    zoom: 1.08,
   },
   {
     key: "split-squat",
@@ -612,8 +600,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["split squat (rear foot on floor, dumbbells)", "split squat", "dumbbell split squat", "static lunge", "lunge"],
     view: "side",
     keys: [
-      { hip: [0, 0.9, -0.05], chest: [0, 1.39, -0.05], foot: [[0.12, 0.08, 0.36], [-0.12, 0.1, -0.5]], hand: [0.22, 0.72, -0.04], elbow: [0, -1, -0.2], knee: [[0, 0, 1], [0, 0, 1]], toe: [[0, 0, 1], [0, -0.7, 0.7]] },
-      { hip: [0, 0.53, -0.08], chest: [0, 1.02, -0.06], foot: [[0.12, 0.08, 0.36], [-0.12, 0.1, -0.5]], hand: [0.22, 0.36, -0.06], elbow: [0, -1, -0.2], knee: [[0, 0, 1], [0, 0, 1]], toe: [[0, 0, 1], [0, -0.7, 0.7]] },
+      { hip: [0, 0.87, -0.05], chest: [0, 1.36, -0.04], foot: [[0.12, 0.08, 0.3], [-0.12, 0.16, -0.5]], hand: ARMS_DOWN, arm: { a: [0.1, -1, 0], b: [0.02, -1, 0.05] }, toe: [[0, 0, 1], [0, -0.7, 0.7]] },
+      { hip: [0, 0.52, -0.08], chest: [0, 1.01, -0.05], foot: [[0.12, 0.08, 0.3], [-0.12, 0.16, -0.5]], hand: ARMS_DOWN, arm: { a: [0.1, -1, 0], b: [0.02, -1, 0.05] }, toe: [[0, 0, 1], [0, -0.7, 0.7]] },
     ],
     tempo: rep({
       go: "Drop your back knee straight down for 2 seconds. Breathe in.",
@@ -633,8 +621,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["hip thrust machine or glute bridge", "hip thrust", "glute bridge", "barbell hip thrust", "hip thrust machine"],
     view: "side",
     keys: [
-      { hip: [0, 0.28, 0.08], chest: [0, 0.5, -0.36], head: [0, 0.6, -0.55], foot: [0.16, 0.08, 0.52], hand: [0.26, 0.36, 0.1], elbow: [0.5, 1, 0], knee: [0.15, 0, 1] },
-      { hip: [0, 0.54, 0.12], chest: [0, 0.52, -0.37], head: [0, 0.66, -0.55], foot: [0.16, 0.08, 0.52], hand: [0.26, 0.62, 0.13], elbow: [0.5, 1, 0], knee: [0.15, 0, 1] },
+      { hip: [0, 0.28, 0.08], chest: [0, 0.5, -0.36], head: [0, 0.6, -0.55], foot: [0.16, 0.08, 0.52], toe: [0.1, 0, 1], hand: [0.26, 0.415, 0.115], elbow: [0.5, 1, 0], knee: [0.15, 0, 1] },
+      { hip: [0, 0.54, 0.12], chest: [0, 0.52, -0.37], head: [0, 0.66, -0.55], foot: [0.16, 0.08, 0.52], toe: [0.1, 0, 1], hand: [0.26, 0.675, 0.1], elbow: [0.5, 1, 0], knee: [0.15, 0, 1] },
     ],
     tempo: rep({
       go: "Drive through your heels and push your hips up until your body is a straight line.",
@@ -650,7 +638,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Arching your lower back at the top — tuck your ribs and squeeze glutes", "Pushing through your toes — drive through the heels", "Head thrown back — chin tucked, eyes forward"],
     breathe: "Out as you drive up, in as you lower.",
-    lookAt: [0, 0.4, 0],
   },
 
   // ── Core / mobility ─────────────────────────────────────────────────────
@@ -660,12 +647,9 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["dead bug", "dead bugs", "deadbug"],
     view: "side",
     keys: [
-      // reach: right arm back + left leg out
-      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: [[0.18, 0.18, -0.97], [-0.18, 0.67, -0.43]], foot: [[0.09, 0.56, 0.47], [-0.09, 0.16, 0.9]], elbow: [[0, 0, 1], [0, 0, 1]], knee: [[0, 0, 1], [0, 0, 1]] },
-      // start: arms up, knees over hips
-      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: [0.18, 0.67, -0.43], foot: [0.09, 0.56, 0.47], elbow: [0, 0, 1], knee: [0, 0, 1] },
-      // reach: left arm back + right leg out
-      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: [[0.18, 0.67, -0.43], [-0.18, 0.18, -0.97]], foot: [[0.09, 0.16, 0.9], [-0.09, 0.56, 0.47]], elbow: [[0, 0, 1], [0, 0, 1]], knee: [[0, 0, 1], [0, 0, 1]] },
+      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: ARMS_DOWN, foot: FOOT, arm: [{ a: [0, 0.12, -1], b: [0, 0.12, -1] }, { a: [0, 1, 0], b: [0, 1, 0.03] }], leg: [{ a: [0, 1, 0.05], b: [0, 0, 1] }, { a: [0, 0.2, 1], b: [0, 0.08, 1] }] },
+      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: ARMS_DOWN, foot: FOOT, arm: [{ a: [0, 1, 0], b: [0, 1, 0.03] }, { a: [0, 1, 0], b: [0, 1, 0.03] }], leg: [{ a: [0, 1, 0.05], b: [0, 0, 1] }, { a: [0, 1, 0.05], b: [0, 0, 1] }] },
+      { hip: [0, 0.12, 0.05], chest: [0, 0.13, -0.44], head: [0, 0.14, -0.66], hand: ARMS_DOWN, foot: FOOT, arm: [{ a: [0, 1, 0], b: [0, 1, 0.03] }, { a: [0, 0.12, -1], b: [0, 0.12, -1] }], leg: [{ a: [0, 0.2, 1], b: [0, 0.08, 1] }, { a: [0, 1, 0.05], b: [0, 0, 1] }] },
     ],
     tempo: [
       { label: "REACH", to: 0, ms: 1600, cue: "Slowly reach one arm back and the opposite leg out, low back pressed into the floor." },
@@ -680,8 +664,6 @@ export const MOVES_3D: Move3D[] = [
     setup: ["Lie on your back. Arms straight up toward the ceiling.", "Lift your legs so your knees are over your hips, bent 90°.", "Press your lower back into the floor."],
     mistakes: ["Lower back lifting off the floor — don't reach as far", "Moving fast — slow and controlled", "Holding your breath — breathe out as you reach"],
     breathe: "Out as you reach, in as you come back.",
-    lookAt: [0, 0.3, 0],
-    zoom: 1.05,
   },
   {
     key: "side-plank",
@@ -690,8 +672,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["side plank", "side planks", "side plank hold"],
     view: "front",
     keys: [
-      { hip: [0, 0.2, 0], chest: [-0.47, 0.5, 0], right: [0, 1, 0.05], hand: [[0, 0.5, 0.08], [-0.5, 0.06, 0.26]], foot: [[0.84, 0.15, 0.02], [0.84, 0.07, -0.04]], elbow: [[0, 0.3, 1], [-1, 0, -0.3]], knee: [[0, 0, 1], [0, 0, 1]], toe: [[0, 0, 1], [0, 0, 1]] },
-      { hip: [0, 0.42, 0], chest: [-0.47, 0.53, 0], right: [0, 1, 0.05], hand: [[0, 0.68, 0.08], [-0.5, 0.06, 0.26]], foot: [[0.84, 0.15, 0.02], [0.84, 0.07, -0.04]], elbow: [[0, 0.3, 1], [-1, 0, -0.3]], knee: [[0, 0, 1], [0, 0, 1]], toe: [[0, 0, 1], [0, 0, 1]] },
+      { hip: [0, 0.22, 0], chest: [-0.41, 0.5, 0], right: [0, 1, 0.05], arm: [null, { a: [0, -1, 0], b: [0, 0, 1] }], hand: [[0, 0.40, 0.08], [0, 0, 0]], foot: FOOT, leg: [{ a: [1, -0.19, 0], b: [1, -0.19, 0] }, { a: [1, -0.09, 0], b: [1, -0.09, 0] }], elbow: [[0, 0.3, 1], [-1, 0, -0.3]], toe: [[0, 0, 1], [0, 0, 1]] },
+      { hip: [0, 0.39, 0], chest: [-0.47, 0.53, 0], right: [0, 1, 0.05], arm: [null, { a: [0, -1, 0], b: [0, 0, 1] }], hand: [[0, 0.57, 0.08], [0, 0, 0]], foot: FOOT, leg: [{ a: [1, -0.41, 0], b: [1, -0.41, 0] }, { a: [1, -0.28, 0], b: [1, -0.28, 0] }], elbow: [[0, 0.3, 1], [-1, 0, -0.3]], toe: [[0, 0, 1], [0, 0, 1]] },
     ],
     tempo: hold({
       into: "Lift your hips until your body is a straight line from head to feet.",
@@ -705,7 +687,6 @@ export const MOVES_3D: Move3D[] = [
     setup: ["Lie on your side, elbow under your shoulder, legs straight and stacked.", "Top hand on your hip."],
     mistakes: ["Hips sagging — lift them, or bend your knees to make it easier", "Elbow not under the shoulder — move it", "Rolling forward — chest faces straight ahead"],
     breathe: "Breathe slowly the whole hold — don't hold your breath.",
-    lookAt: [0.15, 0.35, 0],
   },
   {
     key: "cat-cow",
@@ -713,8 +694,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["cat-cow + hip flexor stretch", "cat-cow", "cat cow", "cat camel"],
     view: "side",
     keys: [
-      { hip: [0, 0.52, -0.27], chest: [0, 0.63, 0.2], head: [0, 0.42, 0.42], hand: [0.18, 0.07, 0.24], foot: [0.1, 0.06, -0.72], elbow: [0, 0, -1], knee: [0, 0, 1], toe: [0, 0, -1] },
-      { hip: [0, 0.52, -0.27], chest: [0, 0.56, 0.22], head: [0, 0.74, 0.45], hand: [0.18, 0.07, 0.24], foot: [0.1, 0.06, -0.72], elbow: [0, 0, -1], knee: [0, 0, 1], toe: [0, 0, -1] },
+      { hip: [0, 0.52, -0.27], chest: [0, 0.615, 0.2], hand: [0.18, 0.065, 0.18], foot: [0.1, 0.06, -0.72], elbow: [0, 0, -1], knee: [0, 0, 1], toe: [0, 0, -1], head: [0, 0.42, 0.39], arch: 0.12 },
+      { hip: [0, 0.52, -0.27], chest: [0, 0.615, 0.2], hand: [0.18, 0.065, 0.18], foot: [0.1, 0.06, -0.72], elbow: [0, 0, -1], knee: [0, 0, 1], toe: [0, 0, -1], head: [0, 0.74, 0.42], arch: -0.08 },
     ],
     tempo: [
       { label: "CAT", to: 0, ms: 2000, cue: "Round your back up toward the ceiling, chin to chest. Breathe out." },
@@ -732,7 +713,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Rushing — slow, with your breath", "Forcing the range — only what's comfortable", "Bending the elbows — arms stay straight"],
     breathe: "Out as you round up, in as you drop.",
-    lookAt: [0, 0.4, 0],
   },
   {
     key: "calf-stretch",
@@ -741,8 +721,8 @@ export const MOVES_3D: Move3D[] = [
     aliases: ["post-run calf & plantar stretch", "foot & calf mobility (arch rolling, calf stretch)", "calf stretch", "wall calf stretch", "plantar stretch", "foot & calf mobility"],
     view: "side",
     keys: [
-      { hip: [0, 0.92, -0.08], chest: [0, 1.4, 0.04], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.48]], hand: [0.22, 1.35, 0.55], elbow: [0.3, -1, -0.3], knee: [[0, 0, 1], [0, 0, 1]] },
-      { hip: [0, 0.86, 0.04], chest: [0, 1.33, 0.2], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.48]], hand: [0.22, 1.35, 0.55], elbow: [0.3, -1, -0.3], knee: [[0, 0, 1], [0, 0, 1]] },
+      { hip: [0, 0.86, -0.06], chest: [0, 1.35, 0.02], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.434]], hand: [0.22, 1.3, 0.5], elbow: [0.3, -1, -0.3] },
+      { hip: [0, 0.8, 0.05], chest: [0, 1.26, 0.22], foot: [[0.12, 0.08, 0.28], [-0.12, 0.08, -0.434]], hand: [0.22, 1.3, 0.5], elbow: [0.3, -1, -0.3] },
     ],
     tempo: hold({
       into: "Lean into the wall, back leg straight, back heel pressed down.",
@@ -751,7 +731,7 @@ export const MOVES_3D: Move3D[] = [
       rest: "Relax. Then switch legs (bend the back knee a little to stretch lower down).",
     }, 20000),
     timed: true,
-    kit: [{ k: "box", size: [1.4, 2.0, 0.05], at: [0, 1.0, 0.62], see: true }],
+    kit: [{ k: "box", size: [1.4, 2.0, 0.05], at: [0, 1.0, 0.57], see: true }],
     muscles: ["calves"],
     setup: [
       "Hands on a wall at shoulder height. Step one foot back, toes pointing forward.",
@@ -760,7 +740,6 @@ export const MOVES_3D: Move3D[] = [
     ],
     mistakes: ["Back heel lifting — step in a little", "Toes turned out — point them straight ahead", "Bouncing — hold still"],
     breathe: "Slow breaths, relax a little more each time you breathe out.",
-    lookAt: [0, 0.8, 0.1],
   },
   {
     key: "walk",

@@ -6,7 +6,18 @@
 export type V = [number, number, number];
 export type Pair = V | [V, V]; // one value (mirrored across the body) or [right, left]
 
+// A limb set by its real bones: the direction of the upper bone (upper arm or
+// thigh) and the lower bone (forearm or shin). World directions; for a single
+// value x means "out from the body" and is mirrored. Between keys each bone
+// turns through an arc, so a bone with the same direction in both keys stays
+// perfectly still (a curl's upper arm) and nothing is guessed.
+export type Limb = { a: V; b: V };
+export type Limbs = Limb | [Limb | null, Limb | null]; // one (mirrored) or [right, left]; null = use hand/foot
+
 export type Key = {
+  arm?: Limbs; // free-moving arms (dumbbells, cables). Otherwise `hand` is a fixed grip (bar, wall, floor)
+  leg?: Limbs; // free-moving legs (leg curl). Otherwise `foot` is planted
+  arch?: number; // spine curve in metres: + rounds the back, - arches it
   hip: V; // pelvis centre
   chest: V; // top of the spine, between the shoulders
   head?: V; // head centre (default: on from the chest, along the spine)
@@ -31,10 +42,12 @@ export type Kit =
   | { k: "box"; size: V; at: V; rx?: number; ry?: number; tone?: "light" | "dark" | "pad"; see?: boolean } // see: see-through (walls)
   | { k: "cable"; from: V; to: "hands" | "right" | "left" | "mid"; tower?: boolean }
   | { k: "bar"; between: "hands"; len?: number } // barbell / pulldown bar held in both hands
-  | { k: "rope"; at: "hands" }
+  | { k: "rope"; at: "hands" } // rope attachment: from the cable's clip to each hand
+  | { k: "vbar"; at: "hands" } // close-grip row handle
+  | { k: "grip"; axis: "up" | "side"; pivot?: V } // a machine handle in each hand, with its lever
   | { k: "mat"; at: V; size?: [number, number] }
   // A pad or platform that moves with the body (leg press plate, leg-curl pad).
-  | { k: "follow"; of: "feet" | "knees" | "ankles" | "hands" | "hip"; size: V; offset?: V; rx?: number; tone?: "light" | "dark" | "pad" };
+  | { k: "follow"; of: "feet" | "knees" | "ankles" | "hands" | "hip"; size: V; offset?: V; heel?: number; rx?: number; tone?: "light" | "dark" | "pad" }; // heel: metres behind the lower leg
 
 export type Move3D = {
   key: string;
@@ -55,8 +68,6 @@ export type Move3D = {
   setup: string[]; // step 1 lines ("How to set up")
   mistakes: string[]; // "Stop and fix if…"
   breathe: string;
-  lookAt?: V; // camera target (default: hips/chest middle)
-  zoom?: number; // camera distance factor (default 1)
 };
 
 export const BONES = { upperArm: 0.28, foreArm: 0.26, thigh: 0.44, shin: 0.43, shoulder: 0.18, hipW: 0.09 };
@@ -73,6 +84,33 @@ export const norm = (a: V): V => {
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 export const lerpV = (a: V, b: V, k: number): V => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+// Turn direction a into direction b along the shortest arc.
+export function slerp(a: V, b: V, t: number): V {
+  const A = norm(a);
+  const B = norm(b);
+  const w = Math.acos(Math.max(-1, Math.min(1, dot(A, B))));
+  if (w < 1e-4) return A;
+  const s = Math.sin(w);
+  return norm(add(mul(A, Math.sin((1 - t) * w) / s), mul(B, Math.sin(t * w) / s)));
+}
+const flip = (v: V): V => [-v[0], v[1], v[2]];
+function limbPair(l: Limbs | undefined): [Limb | null, Limb | null] {
+  if (!l) return [null, null];
+  if (Array.isArray(l)) return l;
+  return [l, { a: flip(l.a), b: flip(l.b) }];
+}
+function chain(root: V, l: Limb, l1: number, l2: number): { mid: V; end: V } {
+  const mid = add(root, mul(norm(l.a), l1));
+  return { mid, end: add(mid, mul(norm(l.b), l2)) };
+}
+function blendLimbs(a: Limbs | undefined, b: Limbs | undefined, t: number): Limbs | undefined {
+  if (!a || !b) return undefined;
+  const A = limbPair(a);
+  const B = limbPair(b);
+  const one = (x: Limb | null, y: Limb | null) => (x && y ? { a: slerp(x.a, y.a, t), b: slerp(x.b, y.b, t) } : null);
+  return [one(A[0], B[0]), one(A[1], B[1])];
+}
 
 const isPair = (p: Pair): p is [V, V] => Array.isArray(p[0]);
 // [right, left]; a single value is mirrored across the body's centre plane.
@@ -120,6 +158,7 @@ export type Solved = {
   knees: [V, V];
   ankles: [V, V];
   toes: [V, V]; // foot direction (unit)
+  arch: number;
   right: V;
   up: V; // spine direction
   fwd: V; // chest-forward direction
@@ -128,6 +167,12 @@ export type Solved = {
 // Body frame → world: x along the body's right, y along the spine, z forward.
 function toWorld(d: V, right: V, up: V, fwd: V): V {
   return add(add(mul(right, d[0]), mul(up, d[1])), mul(fwd, d[2]));
+}
+
+// A free leg's foot stays square to the shin.
+function footOf(l: Limb): V {
+  const s = norm(l.b);
+  return norm([0, s[2], -s[1]]);
 }
 
 export function solveKey(k: Key): Solved {
@@ -147,13 +192,15 @@ export function solveKey(k: Key): Solved {
   const [footR, footL] = both(k.foot, k.hip, r2);
   const [eR, eL] = bothDir(k.elbow, [0.5, -1, -0.2]);
   const [kR, kL] = bothDir(k.knee, [0, 0, 1]);
-  const armR = ik(sR, handR, BONES.upperArm, BONES.foreArm, toWorld(eR, r2, up, fwd));
-  const armL = ik(sL, handL, BONES.upperArm, BONES.foreArm, toWorld(eL, r2, up, fwd));
-  const legR = ik(hR, footR, BONES.thigh, BONES.shin, toWorld(kR, r2, up, fwd));
-  const legL = ik(hL, footL, BONES.thigh, BONES.shin, toWorld(kL, r2, up, fwd));
+  const [aR, aL] = limbPair(k.arm);
+  const [gR, gL] = limbPair(k.leg);
+  const armR = aR ? chain(sR, aR, BONES.upperArm, BONES.foreArm) : ik(sR, handR, BONES.upperArm, BONES.foreArm, toWorld(eR, r2, up, fwd));
+  const armL = aL ? chain(sL, aL, BONES.upperArm, BONES.foreArm) : ik(sL, handL, BONES.upperArm, BONES.foreArm, toWorld(eL, r2, up, fwd));
+  const legR = gR ? chain(hR, gR, BONES.thigh, BONES.shin) : ik(hR, footR, BONES.thigh, BONES.shin, toWorld(kR, r2, up, fwd));
+  const legL = gL ? chain(hL, gL, BONES.thigh, BONES.shin) : ik(hL, footL, BONES.thigh, BONES.shin, toWorld(kL, r2, up, fwd));
   const flatFwd = norm([fwd[0], 0, fwd[2]]);
   const defToe: V = len([fwd[0], 0, fwd[2]]) > 0.2 ? flatFwd : [0, 1, 0];
-  const [tR, tL] = k.toe ? (isPair(k.toe) ? k.toe : [k.toe, [-k.toe[0], k.toe[1], k.toe[2]] as V]) : [defToe, defToe];
+  const [tR, tL] = k.toe ? (isPair(k.toe) ? k.toe : [k.toe, [-k.toe[0], k.toe[1], k.toe[2]] as V]) : [gR ? footOf(gR) : defToe, gL ? footOf(gL) : defToe];
   return {
     hip: k.hip,
     chest: k.chest,
@@ -169,6 +216,7 @@ export function solveKey(k: Key): Solved {
     right: r2,
     up,
     fwd,
+    arch: k.arch ?? 0,
   };
 }
 
@@ -186,9 +234,16 @@ function lerpDir(a: Pair | undefined, b: Pair | undefined, t: number, fb: V): [V
 export function blend(a: Key, b: Key, t: number): Key {
   const ra = a.right ?? [1, 0, 0];
   const rb = b.right ?? [1, 0, 0];
+  // The spine turns at the hips and keeps its length (a hinge, not a squash).
+  const hip = lerpV(a.hip, b.hip, t);
+  const sa = sub(a.chest, a.hip);
+  const sb = sub(b.chest, b.hip);
   return {
-    hip: lerpV(a.hip, b.hip, t),
-    chest: lerpV(a.chest, b.chest, t),
+    hip,
+    chest: add(hip, mul(slerp(sa, sb, t), len(sa) + (len(sb) - len(sa)) * t)),
+    arm: blendLimbs(a.arm, b.arm, t),
+    leg: blendLimbs(a.leg, b.leg, t),
+    arch: (a.arch ?? 0) + ((b.arch ?? 0) - (a.arch ?? 0)) * t,
     head: a.head && b.head ? lerpV(a.head, b.head, t) : undefined,
     hand: lerpPair(a.hand, b.hand, t, a.chest, b.chest, ra, rb),
     foot: lerpPair(a.foot, b.foot, t, a.hip, b.hip, ra, rb),
@@ -255,7 +310,29 @@ export function musclePoints(s: Solved, muscles: Muscle[]): { at: V; r: number }
       if (m === "hams") out.push({ at: add(mid(s.hips[i], s.knees[i], 0.55), mul(s.fwd, -0.04)), r: 0.07 });
       if (m === "calves") out.push({ at: mid(s.knees[i], s.ankles[i], 0.35), r: 0.06 });
     }
-    if (m === "core") out.push({ at: add(mid(s.hip, s.chest, 0.45), mul(s.fwd, 0.1)), r: 0.09 });
+    if (m === "core") out.push({ at: add(mid(s.hip, s.chest, 0.45), mul(s.fwd, 0.1 - s.arch)), r: 0.09 });
   }
   return out;
+}
+
+// Camera framing that always fits the whole figure, for every pose of the move.
+export function framing(m: Move3D, aspect = 4 / 3): { look: V; dist: number } {
+  const lo: V = [9, 0, 9];
+  const hi: V = [-9, -9, -9];
+  for (let i = 0; i <= 8; i++) {
+    const s = solveKey(m.loop ? m.loop(i / 8) : keyAt(m, ((m.keys.length - 1) * i) / 8));
+    for (const p of [s.head, s.chest, s.hip, ...s.elbows, ...s.hands, ...s.knees, ...s.ankles])
+      for (const a of [0, 1, 2]) {
+        lo[a] = Math.min(lo[a], p[a] - 0.12);
+        hi[a] = Math.max(hi[a], p[a] + 0.12);
+      }
+  }
+  if ((m.kit ?? []).some((k) => k.k === "follow" && k.of === "feet")) hi[1] += 0.28; // the foot platform
+  lo[1] = Math.max(-0.02, lo[1]);
+  if (lo[1] < 0.3) lo[1] = -0.02; // keep the floor in view
+  const look: V = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  const halfH = (hi[1] - lo[1]) / 2;
+  const halfW = Math.max(hi[0] - lo[0], hi[2] - lo[2]) / 2;
+  const depth = Math.min(0.5, halfW);
+  return { look, dist: Math.max(1.9, (Math.max(halfH, halfW / aspect) * 1.1) / Math.tan(Math.PI / 12) + depth) };
 }

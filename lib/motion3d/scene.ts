@@ -7,6 +7,22 @@ import { musclePoints, type Move3D, type Solved, type V } from "@/lib/motion3d/s
 
 type Three = typeof THREE_NS;
 
+// Torso outline from hips (0) to shoulders (1): [t, half width, half depth].
+const TORSO: [number, number, number][] = [
+  [0, 0.12, 0.09], [0.08, 0.15, 0.105], [0.3, 0.138, 0.099], [0.5, 0.146, 0.104],
+  [0.72, 0.172, 0.117], [0.88, 0.178, 0.113], [0.96, 0.14, 0.09], [1, 0.045, 0.045],
+];
+const RINGS = 30;
+const SEG = 28;
+function torsoAt(t: number): [number, number] {
+  const i = Math.max(0, TORSO.findIndex((x, k) => k > 0 && t <= x[0]) - 1);
+  const [t0, w0, d0] = TORSO[i];
+  const [t1, w1, d1] = TORSO[i + 1];
+  const u = (t - t0) / (t1 - t0);
+  const k = u * u * (3 - 2 * u);
+  return [w0 + (w1 - w0) * k, d0 + (d1 - d0) * k];
+}
+
 export function cssColor(name: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -44,6 +60,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   const m = <M extends THREE_NS.Material>(x: M) => (mats.push(x), x);
   const body = m(new T.MeshStandardMaterial({ color: cssColor("--figure", "#2a3a31"), roughness: 0.62 }));
   const limb = m(new T.MeshStandardMaterial({ color: cssColor("--figure-limb", "#3d5045"), roughness: 0.62 }));
+  limb.color.lerp(new T.Color(cssColor("--figure-far", "#7d8a81")), 0.5); // limbs stand out from the body
   const kitL = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit", "#d3d4cd"), roughness: 0.85 }));
   const kitD = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit-dark", "#9fa59d"), roughness: 0.8 }));
   const pad = m(new T.MeshStandardMaterial({ color: cssColor("--figure-far", "#7d8a81"), roughness: 0.9 }));
@@ -89,7 +106,18 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   };
 
   // ---- figure
-  const torso = mesh(unitSph, body);
+  const torsoGeo = g(new T.BufferGeometry());
+  torsoGeo.setAttribute("position", new T.BufferAttribute(new Float32Array(RINGS * (SEG + 1) * 3), 3));
+  const idx: number[] = [];
+  for (let r = 0; r < RINGS - 1; r++)
+    for (let q = 0; q < SEG; q++) {
+      const a = r * (SEG + 1) + q;
+      idx.push(a, a + SEG + 1, a + 1, a + 1, a + SEG + 1, a + SEG + 2);
+    }
+  torsoGeo.setIndex(idx);
+  const torso = mesh(torsoGeo, m(new T.MeshStandardMaterial({ color: cssColor("--figure", "#2a3a31"), roughness: 0.62, side: T.DoubleSide })));
+  torso.frustumCulled = false; // its shape changes every frame
+  const towers: { mesh: THREE_NS.Mesh; mat: THREE_NS.MeshStandardMaterial; x: number; z: number }[] = [];
   const pelvis = mesh(unitSph, body);
   const neck = mesh(unitCyl, body);
   const head = mesh(unitSph, body);
@@ -111,12 +139,14 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
       b.scale.set(k.size?.[0] ?? 0.7, 0.015, k.size?.[1] ?? 1.8);
       b.position.set(k.at[0], 0.008, k.at[2]);
     } else if (k.k === "cable" && k.tower) {
-      const t = mesh(unitBox, kitD);
+      const tMat = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit-dark", "#9fa59d"), roughness: 0.8, transparent: true }));
+      const t = mesh(unitBox, tMat);
       const h = Math.max(2.1, k.from[1] + 0.15);
       t.scale.set(0.16, h, 0.16);
       // the column stands just behind the pulley (away from the figure)
       const away = Math.hypot(k.from[0], k.from[2]) || 1;
       t.position.set(k.from[0] + (k.from[0] / away) * 0.1, h / 2, k.from[2] + (k.from[2] / away) * 0.1);
+      towers.push({ mesh: t, mat: tMat, x: t.position.x, z: t.position.z });
     }
   }
   const cables = (move.kit ?? []).flatMap((k) => (k.k === "cable" ? [{ k, lines: [mesh(unitCyl, steel, false), mesh(unitCyl, steel, false)] }] : []));
@@ -127,7 +157,12 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     f.m.scale.set(f.k.size[0], f.k.size[1], f.k.size[2]);
     f.m.rotation.set(((f.k.rx ?? 0) * Math.PI) / 180, 0, 0);
   }
-  const bars = (move.kit ?? []).filter((k) => k.k === "bar" || k.k === "rope").map((k) => ({ k, m: mesh(unitCyl, k.k === "rope" ? kitD : steel) }));
+  const bars = (move.kit ?? []).flatMap((k) => (k.k === "bar" || k.k === "vbar" ? [{ k, m: mesh(unitCyl, steel) }] : []));
+  const hasRope = (move.kit ?? []).some((k) => k.k === "rope");
+  const rope = hasRope ? [mesh(unitCyl, kitD), mesh(unitCyl, kitD)] : [];
+  const grips = (move.kit ?? []).flatMap((k) =>
+    k.k === "grip" ? [0, 1].map((i) => ({ k, i, bar: mesh(unitCyl, kitD), lever: k.pivot ? mesh(unitCyl, kitD) : null })) : []
+  );
 
   // ---- weights in the hands
   const dbs: THREE_NS.Group[] = [];
@@ -149,16 +184,37 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   }
 
   const pose = (s: Solved) => {
-    // torso: an ellipsoid from hips to chest, wider at the shoulders
-    const mid: V = [(s.hip[0] + s.chest[0]) / 2, (s.hip[1] + s.chest[1]) / 2, (s.hip[2] + s.chest[2]) / 2];
-    const spine = Math.hypot(s.chest[0] - s.hip[0], s.chest[1] - s.hip[1], s.chest[2] - s.hip[2]);
-    torso.position.set(mid[0] + s.up[0] * 0.03, mid[1] + s.up[1] * 0.03, mid[2] + s.up[2] * 0.03);
-    basis(torso, s);
-    torso.scale.set(0.19, spine * 0.62, 0.12);
+    // torso: one smooth shape along the spine curve (the back can round or arch)
+    const pos = torsoGeo.attributes.position as THREE_NS.BufferAttribute;
+    for (let r = 0; r < RINGS; r++) {
+      const t = r / (RINGS - 1); // 0 hips … 1 shoulders
+      const [w, d] = torsoAt(t);
+      const bow = 4 * t * (1 - t) * s.arch;
+      const along = t * 1.06 - 0.02;
+      for (let q = 0; q <= SEG; q++) {
+        const an = (q / SEG) * Math.PI * 2;
+        const cx = Math.cos(an) * w;
+        const cz = Math.sin(an) * d - bow;
+        const v = [0, 1, 2].map((a) => s.hip[a] + (s.chest[a] - s.hip[a]) * along + s.right[a] * cx + s.fwd[a] * cz);
+        pos.setXYZ(r * (SEG + 1) + q, v[0], v[1], v[2]);
+      }
+    }
+    pos.needsUpdate = true;
+    torsoGeo.computeVertexNormals();
+    // a cable tower between you and the figure turns see-through
+    for (const t of towers) {
+      const c = camera.position;
+      const nearer = Math.hypot(t.x - c.x, t.z - c.z) < Math.hypot(s.hip[0] - c.x, s.hip[2] - c.z);
+      const la = Math.atan2(t.x - c.x, t.z - c.z) - Math.atan2(s.hip[0] - c.x, s.hip[2] - c.z);
+      const off = Math.abs(Math.atan2(Math.sin(la), Math.cos(la)));
+      t.mat.opacity = nearer && off < 0.1 ? 0.12 : 1;
+      t.mat.depthWrite = t.mat.opacity === 1;
+      t.mesh.castShadow = t.mat.opacity === 1;
+    }
     pelvis.position.set(s.hip[0], s.hip[1], s.hip[2]);
     basis(pelvis, s);
     pelvis.scale.set(0.16, 0.11, 0.115);
-    between(neck, s.chest, s.neck, 0.045);
+    between(neck, s.chest, s.head, 0.045);
     head.position.set(s.head[0], s.head[1], s.head[2]);
     basis(head, s);
     head.scale.set(0.095, 0.115, 0.105);
@@ -184,9 +240,17 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
       const f = feet[i];
       const toe = s.toes[i];
       const a = s.ankles[i];
-      f.position.set(a[0] + toe[0] * 0.07, a[1] + toe[1] * 0.07 - 0.035, a[2] + toe[2] * 0.07);
+      // The sole sits on the far side of the ankle from the shin.
+      const tz = new T.Vector3(...toe).normalize();
+      const sole = new T.Vector3(a[0] - s.knees[i][0], a[1] - s.knees[i][1], a[2] - s.knees[i][2]);
+      sole.addScaledVector(tz, -sole.dot(tz));
+      if (sole.lengthSq() < 1e-6) sole.set(0, -1, 0);
+      sole.normalize();
+      const ty = sole.clone().negate();
+      const tx = ty.clone().cross(tz);
+      f.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(tx, ty, tz));
+      f.position.set(a[0], a[1], a[2]).addScaledVector(tz, 0.07).addScaledVector(sole, 0.035);
       f.scale.set(0.085, 0.05, 0.2);
-      f.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), new T.Vector3(...toe));
     }
     // muscle glow
     const pts = musclePoints(s, move.muscles);
@@ -229,8 +293,31 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
               : [[(s.hands[0][0] + s.hands[1][0]) / 2, (s.hands[0][1] + s.hands[1][1]) / 2, (s.hands[0][2] + s.hands[1][2]) / 2]];
       c.lines.forEach((ln, i) => {
         ln.visible = i < targets.length;
-        if (i < targets.length) between(ln, k.from, targets[i], 0.007);
+        if (i >= targets.length) return;
+        if (!rope.length) {
+          between(ln, k.from, targets[i], 0.007);
+          return;
+        }
+        // Rope: the clip hangs on the cable line, one rope end runs to each hand.
+        const mid = targets[i];
+        const half = Math.hypot(s.hands[0][0] - mid[0], s.hands[0][1] - mid[1], s.hands[0][2] - mid[2]);
+        const back = Math.sqrt(Math.max(0.01, 0.36 * 0.36 - half * half));
+        const d: V = [k.from[0] - mid[0], k.from[1] - mid[1], k.from[2] - mid[2]];
+        const L = Math.hypot(d[0], d[1], d[2]) || 1;
+        const clip: V = [mid[0] + (d[0] / L) * back, mid[1] + (d[1] / L) * back, mid[2] + (d[2] / L) * back];
+        between(ln, k.from, clip, 0.007);
+        between(rope[0], clip, s.hands[0], 0.014);
+        between(rope[1], clip, s.hands[1], 0.014);
       });
+    }
+    for (const g of grips) {
+      const h = s.hands[g.i];
+      const ax: V = g.k.axis === "up" ? [0, 1, 0] : s.right;
+      between(g.bar, [h[0] - ax[0] * 0.09, h[1] - ax[1] * 0.09, h[2] - ax[2] * 0.09], [h[0] + ax[0] * 0.09, h[1] + ax[1] * 0.09, h[2] + ax[2] * 0.09], 0.018);
+      if (g.lever && g.k.pivot) {
+        const sx = g.i === 0 ? 1 : -1;
+        between(g.lever, [h[0] + sx * 0.09, h[1], h[2]], [g.k.pivot[0] * sx, g.k.pivot[1], g.k.pivot[2]], 0.02);
+      }
     }
     for (const f of followers) {
       const of = f.k.of;
@@ -242,14 +329,15 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
             : of === "hands"
               ? [s.hands[0], s.hands[1]]
               : [s.hip, s.hip];
-      const o = f.k.offset ?? [0, 0, 0];
+      const o: V = f.k.offset ? [...f.k.offset] : [0, 0, 0];
+      if (f.k.heel) for (const a of [0, 1, 2]) o[a] -= s.toes[0][a] * f.k.heel;
       f.m.position.set((pts[0][0] + pts[1][0]) / 2 + o[0], (pts[0][1] + pts[1][1]) / 2 + o[1], (pts[0][2] + pts[1][2]) / 2 + o[2]);
     }
     for (const b of bars) {
       const a = s.hands[0];
       const c = s.hands[1];
-      if (b.k.k === "rope") {
-        between(b.m, a, c, 0.022);
+      if (b.k.k === "vbar") {
+        between(b.m, a, c, 0.018);
         continue;
       }
       const want = b.k.len ?? 1.2;

@@ -5,7 +5,7 @@
 // from lib/motion3d — no video, no images, no network beyond that one script.
 
 import { useEffect, useRef, useState } from "react";
-import { frameAt, solveKey, type Move3D, type Phase } from "@/lib/motion3d/solve";
+import { frameAt, framing, solveKey, type Move3D, type Phase } from "@/lib/motion3d/solve";
 import { buildRig, type Rig } from "@/lib/motion3d/scene";
 
 export type CamView = "front" | "angle" | "side" | "back";
@@ -142,8 +142,7 @@ export function Exercise3D({
         canvas.addEventListener("pointermove", moveP);
         canvas.addEventListener("pointerup", up);
         canvas.addEventListener("pointercancel", up);
-        const look = move.lookAt ?? [0, 0.88, 0];
-        const dist = 3.8 * (move.zoom ?? 1);
+        const { look, dist } = framing(move);
         state.current.last = performance.now();
         // A still frame for reduced motion: the middle of the first phase's move.
         const firstMove = move.tempo.findIndex((p, i) => p.to !== (i === 0 ? move.tempo[move.tempo.length - 1]?.to : move.tempo[i - 1].to));
