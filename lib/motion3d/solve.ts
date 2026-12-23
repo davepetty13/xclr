@@ -17,6 +17,9 @@ export type Limbs = Limb | [Limb | null, Limb | null]; // one (mirrored) or [rig
 export type Key = {
   arm?: Limbs; // free-moving arms (dumbbells, cables). Otherwise `hand` is a fixed grip (bar, wall, floor)
   leg?: Limbs; // free-moving legs (leg curl). Otherwise `foot` is planted
+  grip?: V; // hands placed on the body: from the chest, x out / y along the spine / z forward
+  shrug?: number; // shoulders lifted, metres
+  twist?: number; // shoulders turned on the hips, degrees (+ = to the right)
   arch?: number; // spine curve in metres: + rounds the back, - arches it
   hip: V; // pelvis centre
   chest: V; // top of the spine, between the shoulders
@@ -40,8 +43,8 @@ export type Phase = {
 
 export type Kit =
   | { k: "box"; size: V; at: V; rx?: number; ry?: number; tone?: "light" | "dark" | "pad"; see?: boolean } // see: see-through (walls)
-  | { k: "cable"; from: V; to: "hands" | "right" | "left" | "mid"; tower?: boolean }
-  | { k: "bar"; between: "hands"; len?: number } // barbell / pulldown bar held in both hands
+  | { k: "cable"; from: V; to: "hands" | "right" | "left" | "mid"; tower?: boolean; rod?: boolean } // rod: drawn as a solid bar (landmine)
+  | { k: "bar"; between: "hands"; len?: number; plates?: number } // barbell / pulldown bar held in both hands
   | { k: "rope"; at: "hands" } // rope attachment: from the cable's clip to each hand
   | { k: "vbar"; at: "hands" } // close-grip row handle
   | { k: "grip"; axis: "up" | "side"; pivot?: V } // a machine handle in each hand, with its lever
@@ -58,9 +61,12 @@ export type Move3D = {
   tempo: Phase[]; // one rep, in order; starts at the last phase's position
   loop?: (t: number) => Key; // continuous moves (walking, running): t in [0, 1)
   loopMs?: number;
-  db?: "lat" | "neutral" | "vertical"; // dumbbells in both hands: bar across, fore-aft, or upright
+  db?: "lat" | "neutral" | "vertical" | "fore"; // dumbbells in both hands: bar across, fore-aft, or upright
   dbHands?: "both" | "right" | "left";
   kb?: boolean; // one weight held in both hands at the chest (goblet)
+  kbFwd?: number; // how far in front of the hands it sits (default 5 cm)
+  kettle?: { in: "both" | "right" | "hands"; hang: "arm" | "down" | "up" | "rack" }; // kettlebell(s) and where the bell sits
+  cyclic?: boolean; // last key = first key: each rep carries on round (halo)
   kit?: Kit[];
   muscles: Muscle[];
   timed?: boolean; // holds / stretches / walks: follow-along counts time, not reps
@@ -159,9 +165,12 @@ export type Solved = {
   ankles: [V, V];
   toes: [V, V]; // foot direction (unit)
   arch: number;
+  miss: number; // how far a hand or foot falls short of what it should touch (checks)
   right: V;
   up: V; // spine direction
   fwd: V; // chest-forward direction
+  rightTop: V; // the same at the shoulders (differs when twisted)
+  fwdTop: V;
 };
 
 // Body frame → world: x along the body's right, y along the spine, z forward.
@@ -181,21 +190,26 @@ export function solveKey(k: Key): Solved {
   let fwd = cross(right, up);
   fwd = len(fwd) < 1e-6 ? [0, 0, 1] : norm(fwd);
   const r2 = norm(cross(up, fwd)); // right made exactly perpendicular
-  const head = k.head ?? add(add(k.chest, mul(up, 0.24)), mul(fwd, 0.02));
+  const tw = ((k.twist ?? 0) * Math.PI) / 180;
+  const rT = norm(add(mul(r2, Math.cos(tw)), mul(fwd, -Math.sin(tw))));
+  const fT = norm(add(mul(fwd, Math.cos(tw)), mul(r2, Math.sin(tw))));
+  const lift = -0.03 + (k.shrug ?? 0);
+  const head = k.head ?? add(add(k.chest, mul(up, 0.24)), mul(fT, 0.02));
   const neck = add(k.chest, mul(norm(sub(head, k.chest)), 0.07));
-  const sR = add(add(k.chest, mul(r2, BONES.shoulder)), mul(up, -0.03));
-  const sL = add(add(k.chest, mul(r2, -BONES.shoulder)), mul(up, -0.03));
+  const sR = add(add(k.chest, mul(rT, BONES.shoulder)), mul(up, lift));
+  const sL = add(add(k.chest, mul(rT, -BONES.shoulder)), mul(up, lift));
   const hR = add(k.hip, mul(r2, BONES.hipW));
   const hL = add(k.hip, mul(r2, -BONES.hipW));
   const centre = k.chest;
-  const [handR, handL] = both(k.hand, centre, r2);
+  const onBody = (g: V, sx: number): V => add(k.chest, toWorld([g[0] * sx, g[1], g[2]], rT, up, fT));
+  const [handR, handL] = k.grip ? [onBody(k.grip, 1), onBody(k.grip, -1)] : both(k.hand, centre, r2);
   const [footR, footL] = both(k.foot, k.hip, r2);
   const [eR, eL] = bothDir(k.elbow, [0.5, -1, -0.2]);
   const [kR, kL] = bothDir(k.knee, [0, 0, 1]);
   const [aR, aL] = limbPair(k.arm);
   const [gR, gL] = limbPair(k.leg);
-  const armR = aR ? chain(sR, aR, BONES.upperArm, BONES.foreArm) : ik(sR, handR, BONES.upperArm, BONES.foreArm, toWorld(eR, r2, up, fwd));
-  const armL = aL ? chain(sL, aL, BONES.upperArm, BONES.foreArm) : ik(sL, handL, BONES.upperArm, BONES.foreArm, toWorld(eL, r2, up, fwd));
+  const armR = aR ? chain(sR, aR, BONES.upperArm, BONES.foreArm) : ik(sR, handR, BONES.upperArm, BONES.foreArm, toWorld(eR, rT, up, fT));
+  const armL = aL ? chain(sL, aL, BONES.upperArm, BONES.foreArm) : ik(sL, handL, BONES.upperArm, BONES.foreArm, toWorld(eL, rT, up, fT));
   const legR = gR ? chain(hR, gR, BONES.thigh, BONES.shin) : ik(hR, footR, BONES.thigh, BONES.shin, toWorld(kR, r2, up, fwd));
   const legL = gL ? chain(hL, gL, BONES.thigh, BONES.shin) : ik(hL, footL, BONES.thigh, BONES.shin, toWorld(kL, r2, up, fwd));
   const flatFwd = norm([fwd[0], 0, fwd[2]]);
@@ -216,7 +230,15 @@ export function solveKey(k: Key): Solved {
     right: r2,
     up,
     fwd,
+    rightTop: rT,
+    fwdTop: fT,
     arch: k.arch ?? 0,
+    miss: Math.max(
+      aR ? 0 : len(sub(armR.end, handR)),
+      aL ? 0 : len(sub(armL.end, handL)),
+      gR ? 0 : len(sub(legR.end, footR)),
+      gL ? 0 : len(sub(legL.end, footL))
+    ),
   };
 }
 
@@ -243,6 +265,9 @@ export function blend(a: Key, b: Key, t: number): Key {
     chest: add(hip, mul(slerp(sa, sb, t), len(sa) + (len(sb) - len(sa)) * t)),
     arm: blendLimbs(a.arm, b.arm, t),
     leg: blendLimbs(a.leg, b.leg, t),
+    grip: a.grip && b.grip ? lerpV(a.grip, b.grip, t) : undefined,
+    shrug: (a.shrug ?? 0) + ((b.shrug ?? 0) - (a.shrug ?? 0)) * t,
+    twist: (a.twist ?? 0) + ((b.twist ?? 0) - (a.twist ?? 0)) * t,
     arch: (a.arch ?? 0) + ((b.arch ?? 0) - (a.arch ?? 0)) * t,
     head: a.head && b.head ? lerpV(a.head, b.head, t) : undefined,
     hand: lerpPair(a.hand, b.hand, t, a.chest, b.chest, ra, rb),
@@ -279,7 +304,7 @@ export function frameAt(m: Move3D, ms: number): { key: Key; phase: Phase; phaseI
     const ph = m.tempo[0] ?? { label: "GO", to: 0, ms: cyc, cue: "" };
     return { key: m.loop(t / cyc), phase: ph, phaseIdx: 0, rep, inPhase: t / cyc };
   }
-  let from = m.tempo[m.tempo.length - 1]?.to ?? 0;
+  let from = m.cyclic ? 0 : (m.tempo[m.tempo.length - 1]?.to ?? 0);
   for (let i = 0; i < m.tempo.length; i++) {
     const ph = m.tempo[i];
     if (t < ph.ms || i === m.tempo.length - 1) {
@@ -336,3 +361,6 @@ export function framing(m: Move3D, aspect = 4 / 3): { look: V; dist: number } {
   const depth = Math.min(0.5, halfW);
   return { look, dist: Math.max(1.9, (Math.max(halfH, halfW / aspect) * 1.1) / Math.tan(Math.PI / 12) + depth) };
 }
+
+// Quick, timed cardio-style moves: no beep or highlight for every step.
+export const isQuick = (m: Move3D) => !!m.timed && !m.loop && m.tempo.every((p) => p.ms <= 1000);

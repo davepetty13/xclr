@@ -6,7 +6,7 @@
 // Nothing is saved until you tap Save set — the numbers are yours to change.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { Move3D, Phase } from "@/lib/motion3d/solve";
+import { isQuick, type Move3D, type Phase } from "@/lib/motion3d/solve";
 import { Exercise3D, PhaseSteps } from "@/components/app/exercise-3d";
 
 export type FollowTarget = {
@@ -21,7 +21,7 @@ export type FollowTarget = {
 export type FollowResult = { reps: string; load: string; rpe: string };
 
 // What one set is: a rep count, or seconds. "8-10" → 10, "3x8-10" → 10,
-// "10-12 each side" → 12 (per side), "30s" / "30-45s" → 30, "1 min" → 60.
+// "10-12 each side" → 12 (per side), "30s" / "30-45s" → 30, "1 min" → 60, "40 m" → no count.
 export function parseTarget(
   scheme: string | null,
   timedLoad: boolean,
@@ -34,9 +34,11 @@ export function parseTarget(
   const s = raw.replace(/^\d+\s*[x×]\s*/, ""); // "3x8-10" → "8-10"
   const sec =
     s.match(/^(\d+)\s*(?:s|sec|secs|seconds)?\s*(?:[-–]|to)\s*\d+\s*(?:s|sec|secs|seconds)\b/) ?? s.match(/^(\d+)\s*(?:s|sec|secs|seconds)\b/);
-  const min = s.match(/^(\d+)\s*(?:min|mins|minutes)\b/);
+  const min = s.match(/^(\d+)\s*(?:min|mins|minutes)?\s*(?:(?:[-–]|to)\s*\d+\s*)?(?:min|mins|minutes)\b/);
   if (sec) return { reps: null, secs: Number(sec[1]), perSide };
   if (min) return { reps: null, secs: Number(min[1]) * 60, perSide };
+  // Walking, running, carries: distance or time, never a rep count ("40 m").
+  if (move.loop || /\d\s*(?:m|meters?|metres?|km|steps?|ft|feet)\b/.test(s)) return { reps: null, secs: null, perSide };
   const nums = (s.match(/\d+/g) ?? []).map(Number).filter((n) => n > 0 && n <= 100);
   if (nums.length) return { reps: Math.max(...nums.slice(0, 2)), secs: null, perSide };
   return { reps: null, secs: null, perSide }; // "AMRAP" / holds with no time: count until Done set
@@ -305,9 +307,10 @@ export function FollowAlong({
           return;
         }
       }
+      if (isQuick(move)) return; // high knees, rowing…: a beep each half-second would hide "switch" and "done"
       beep(p === move.tempo[0]);
     },
-    [stage, timed, reps, goal.perSide, goal.reps, totalReps, beep, finishSet, move.loop, move.tempo]
+    [stage, timed, reps, goal.perSide, goal.reps, totalReps, beep, finishSet, move]
   );
 
   // Rest countdown (wall clock).

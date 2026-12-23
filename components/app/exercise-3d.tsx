@@ -5,7 +5,7 @@
 // from lib/motion3d — no video, no images, no network beyond that one script.
 
 import { useEffect, useRef, useState } from "react";
-import { frameAt, framing, solveKey, type Move3D, type Phase } from "@/lib/motion3d/solve";
+import { frameAt, framing, isQuick, solveKey, type Move3D, type Phase } from "@/lib/motion3d/solve";
 import { buildRig, type Rig } from "@/lib/motion3d/scene";
 
 export type CamView = "front" | "angle" | "side" | "back";
@@ -264,7 +264,8 @@ export function PhaseSteps({ move, current, compact = false }: { move: Move3D; c
   const steps = move.tempo
     .map((p, i) => ({ p, i }))
     .filter(({ p }, k, a) => a.findIndex((x) => x.p.cue === p.cue) === k);
-  const curCue = current >= 0 ? move.tempo[current]?.cue : null;
+  // Quick moves (high knees, flutter kicks) change step twice a second: keep the list still.
+  const curCue = current >= 0 && !isQuick(move) ? move.tempo[current]?.cue : null;
   return (
     <ol className={`flex flex-col ${compact ? "gap-1" : "gap-1.5"}`} aria-label="One rep, step by step">
       {steps.map(({ p, i }) => {

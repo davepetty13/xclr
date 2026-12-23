@@ -65,8 +65,10 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   const kitD = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit-dark", "#9fa59d"), roughness: 0.8 }));
   const pad = m(new T.MeshStandardMaterial({ color: cssColor("--figure-far", "#7d8a81"), roughness: 0.9 }));
   const prop = m(new T.MeshStandardMaterial({ color: cssColor("--figure-prop", "#e0603a"), roughness: 0.5 }));
-  const steel = m(new T.MeshStandardMaterial({ color: 0x6b716d, roughness: 0.35, metalness: 0.6 }));
+  const steel = m(new T.MeshStandardMaterial({ color: cssColor("--figure-steel", "#6b716d"), roughness: 0.35, metalness: 0.6 }));
   const wall = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit", "#d3d4cd"), roughness: 0.9, transparent: true, opacity: 0.28, depthWrite: false }));
+  // plates are see-through so they never hide the lifter from the side
+  const plate = m(new T.MeshStandardMaterial({ color: cssColor("--figure-prop", "#e0603a"), roughness: 0.6, transparent: true, opacity: 0.42, depthWrite: false }));
   const glow = m(new T.MeshBasicMaterial({ color: cssColor("--figure-prop", "#e0603a"), transparent: true, opacity: 0.38, depthWrite: false }));
 
   const floor = new T.Mesh(g(new T.CircleGeometry(1.8, 48)), m(new T.ShadowMaterial({ opacity: 0.16 })));
@@ -157,7 +159,15 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     f.m.scale.set(f.k.size[0], f.k.size[1], f.k.size[2]);
     f.m.rotation.set(((f.k.rx ?? 0) * Math.PI) / 180, 0, 0);
   }
-  const bars = (move.kit ?? []).flatMap((k) => (k.k === "bar" || k.k === "vbar" ? [{ k, m: mesh(unitCyl, steel) }] : []));
+  const bars = (move.kit ?? []).flatMap((k) =>
+    k.k === "bar" || k.k === "vbar"
+      ? [{ k, m: mesh(unitCyl, steel), plates: k.k === "bar" && k.plates ? [mesh(unitCyl, plate), mesh(unitCyl, plate)] : [] }]
+      : []
+  );
+  // kettlebells: a round bell and its handle
+  const bells = move.kettle
+    ? Array.from({ length: move.kettle.in === "hands" ? 2 : 1 }, () => ({ bell: mesh(unitSph, prop), horns: [mesh(unitCyl, steel), mesh(unitCyl, steel)] }))
+    : [];
   const hasRope = (move.kit ?? []).some((k) => k.k === "rope");
   const rope = hasRope ? [mesh(unitCyl, kitD), mesh(unitCyl, kitD)] : [];
   const grips = (move.kit ?? []).flatMap((k) =>
@@ -195,7 +205,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
         const an = (q / SEG) * Math.PI * 2;
         const cx = Math.cos(an) * w;
         const cz = Math.sin(an) * d - bow;
-        const v = [0, 1, 2].map((a) => s.hip[a] + (s.chest[a] - s.hip[a]) * along + s.right[a] * cx + s.fwd[a] * cz);
+        const v = [0, 1, 2].map((a) => s.hip[a] + (s.chest[a] - s.hip[a]) * along + (s.right[a] + (s.rightTop[a] - s.right[a]) * t) * cx + (s.fwd[a] + (s.fwdTop[a] - s.fwd[a]) * t) * cz);
         pos.setXYZ(r * (SEG + 1) + q, v[0], v[1], v[2]);
       }
     }
@@ -216,7 +226,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     pelvis.scale.set(0.16, 0.11, 0.115);
     between(neck, s.chest, s.head, 0.045);
     head.position.set(s.head[0], s.head[1], s.head[2]);
-    basis(head, s);
+    basis(head, { ...s, right: s.rightTop, fwd: s.fwdTop });
     head.scale.set(0.095, 0.115, 0.105);
     let si = 0;
     let ji = 0;
@@ -265,7 +275,8 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     // weights
     if (move.kb && dbs[0]) {
       const h: V = [(s.hands[0][0] + s.hands[1][0]) / 2, (s.hands[0][1] + s.hands[1][1]) / 2, (s.hands[0][2] + s.hands[1][2]) / 2];
-      dbs[0].position.set(h[0] + s.fwd[0] * 0.05, h[1] + s.fwd[1] * 0.05, h[2] + s.fwd[2] * 0.05);
+      const kf = move.kbFwd ?? 0.05;
+      dbs[0].position.set(h[0] + s.fwdTop[0] * kf, h[1] + s.fwdTop[1] * kf, h[2] + s.fwdTop[2] * kf);
       dbs[0].quaternion.setFromUnitVectors(Y, new T.Vector3(...s.up));
     } else if (move.db) {
       const hands = move.dbHands === "left" ? [s.hands[1]] : move.dbHands === "right" ? [s.hands[0]] : s.hands;
@@ -277,10 +288,36 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
         const hi = move.dbHands === "left" ? 1 : i;
         const fa: V = [h[0] - s.elbows[hi][0], h[1] - s.elbows[hi][1], h[2] - s.elbows[hi][2]];
         const nx: V = [fa[1] * s.right[2] - fa[2] * s.right[1], fa[2] * s.right[0] - fa[0] * s.right[2], fa[0] * s.right[1] - fa[1] * s.right[0]];
-        const axis = move.db === "lat" ? s.right : move.db === "neutral" ? nx : ([0, 1, 0] as V);
+        const axis = move.db === "lat" ? s.right : move.db === "neutral" ? nx : move.db === "fore" ? s.fwd : ([0, 1, 0] as V);
         d.quaternion.setFromUnitVectors(Y, new T.Vector3(...axis).normalize());
       });
     }
+    // Racked: the bell lies on the outside of an upright forearm. With the
+    // forearm hanging (the start of a clean) it hangs straight on from the hand.
+    const rackDir = (h: V, el: V, sx: number): V => {
+      const f: V = [h[0] - el[0], h[1] - el[1], h[2] - el[2]];
+      const l = Math.hypot(f[0], f[1], f[2]) || 1;
+      const w = Math.max(0, Math.min(1, (f[1] / l + 0.3) / 1.0));
+      return [(f[0] / l) * (1 - w) + 0.75 * sx * w, (f[1] / l) * (1 - w) - 0.6 * w, (f[2] / l) * (1 - w) - 0.15 * w];
+    };
+    bells.forEach((bl, n) => {
+      const ke = move.kettle!;
+      const h: V = ke.in === "both" ? ([0, 1, 2].map((x) => (s.hands[0][x] + s.hands[1][x]) / 2) as V) : s.hands[n];
+      const sx = n === 0 ? 1 : -1;
+      const el: V = ke.in === "both" ? ([0, 1, 2].map((x) => (s.elbows[0][x] + s.elbows[1][x]) / 2) as V) : s.elbows[n];
+      const raw: V =
+        ke.hang === "arm" ? [h[0] - el[0], h[1] - el[1], h[2] - el[2]] : ke.hang === "down" ? [0, -1, 0] : ke.hang === "up" ? [0, 1, 0] : rackDir(h, el, sx);
+      const rl = Math.hypot(raw[0], raw[1], raw[2]) || 1;
+      const d: V = [raw[0] / rl, raw[1] / rl, raw[2] / rl];
+      const c: V = [h[0] + d[0] * 0.13, h[1] + d[1] * 0.13, h[2] + d[2] * 0.13];
+      bl.bell.position.set(c[0], c[1], c[2]);
+      bl.bell.scale.setScalar(0.085);
+      bl.horns.forEach((ho, i) => {
+        const w = i === 0 ? 0.045 : -0.045;
+        const side = Math.abs(d[0]) > 0.6 ? ([0, 0, 1] as V) : s.rightTop;
+        between(ho, [h[0] + side[0] * w, h[1] + side[1] * w, h[2] + side[2] * w], [c[0] + side[0] * w, c[1] + side[1] * w, c[2] + side[2] * w], 0.012);
+      });
+    });
     for (const c of cables) {
       const k = c.k;
       const targets: V[] =
@@ -295,7 +332,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
         ln.visible = i < targets.length;
         if (i >= targets.length) return;
         if (!rope.length) {
-          between(ln, k.from, targets[i], 0.007);
+          between(ln, k.from, targets[i], k.rod ? 0.018 : 0.007);
           return;
         }
         // Rope: the clip hangs on the cable line, one rope end runs to each hand.
@@ -346,6 +383,13 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
       const ext = (want - L) / 2;
       const u: V = [d[0] / L, d[1] / L, d[2] / L];
       between(b.m, [a[0] - u[0] * ext, a[1] - u[1] * ext, a[2] - u[2] * ext], [c[0] + u[0] * ext, c[1] + u[1] * ext, c[2] + u[2] * ext], 0.016);
+      b.plates.forEach((pl, i) => {
+        const o = i === 0 ? a : c;
+        const sg = i === 0 ? -1 : 1;
+        const e = ext - 0.09;
+        const p = (x: number): V => [o[0] + sg * u[0] * x, o[1] + sg * u[1] * x, o[2] + sg * u[2] * x];
+        between(pl, p(e - 0.025), p(e + 0.025), (b.k.k === "bar" && b.k.plates) || 0.2);
+      });
     }
   };
 

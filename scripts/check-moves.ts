@@ -1,8 +1,8 @@
 // Movement check for the 3D demos: `npx tsx scripts/check-moves.ts`.
 // Each move lists what must stay still, what must keep its bend, and what must
 // stay upright, so the figure can never contradict its own instructions.
-import { MOVES_3D } from "../lib/motion3d/moves";
-import { keyAt, len, norm, dot, solveKey, sub, type Solved, type V } from "../lib/motion3d/solve";
+import { matchMove3D, MOVES_3D } from "../lib/motion3d/moves";
+import { add, dot, keyAt, len, mul, norm, solveKey, sub, type Solved, type V } from "../lib/motion3d/solve";
 
 type Joint = "shoulders" | "elbows" | "hands" | "hips" | "knees" | "ankles";
 type Rule = {
@@ -11,7 +11,7 @@ type Rule = {
   start?: { elbow?: [number, number]; knee?: [number, number] };
   end?: { elbow?: [number, number]; knee?: [number, number] };
   forearmUpright?: number; // forearm within N degrees of vertical all rep
-  straightPath?: "hands" | "chest"; // moves straight up/down (under 3 cm sideways)
+  straightPath?: "hands" | "chest"; // moves straight up/down (under 5 cm sideways)
   side?: 0 | 1; // which side to check (0 right, 1 left)
 };
 const LEGS: Joint[] = ["hips", "knees", "ankles"];
@@ -44,6 +44,104 @@ const RULES: Record<string, Rule> = {
   "cat-cow": { still: ["hands", "knees", "ankles", "shoulders"], bend: { elbow: [155, 180] } },
   "calf-stretch": { still: ["hands", "ankles"], bend: { knee: [165, 180] }, side: 1 },
 };
+const CURL: Rule = { still: ["shoulders", "elbows", ...LEGS], start: { elbow: [155, 180] }, end: { elbow: [20, 75] } };
+const EXT: Rule = { still: ["shoulders", "elbows", ...LEGS] };
+const FEET: Rule = { still: ["ankles"] };
+const PRESS = (up = 14): Rule => ({ still: ["shoulders", ...LEGS], forearmUpright: up, start: { elbow: [150, 180] }, end: { elbow: [45, 110] } });
+const PLANKY: Rule = { still: ["hands", "ankles"], bend: { knee: [168, 180] } };
+const PRESSOVER: Rule = { still: ["shoulders", ...LEGS], forearmUpright: 14, end: { elbow: [150, 180] } };
+Object.assign(RULES, {
+  "bodyweight-squat": { ...FEET, end: { knee: [55, 95] } },
+  "back-squat": { ...FEET, straightPath: "hands", end: { knee: [55, 95] } },
+  "front-squat": { ...FEET, end: { knee: [55, 95] } },
+  "box-squat": { ...FEET, end: { knee: [55, 100] } },
+  "sumo-squat": { ...FEET, end: { knee: [55, 100] } },
+  "bulgarian-split-squat": { ...FEET, straightPath: "chest" },
+  "goblet-split-squat": { ...FEET, straightPath: "chest" },
+  "forward-lunge": {},
+  "reverse-lunge": { ...FEET, side: 0 },
+  "kettlebell-reverse-lunge": { ...FEET, side: 0 },
+  "lateral-lunge": { ...FEET, bend: { knee: [160, 180] }, side: 1 },
+  "step-up": { ...FEET, side: 0 },
+  deadlift: { ...FEET, straightPath: "hands", bend: { elbow: [165, 180] } },
+  "kettlebell-deadlift": { ...FEET, bend: { elbow: [145, 180] } },
+  "kettlebell-rdl": { ...FEET, bend: { elbow: [140, 180], knee: [125, 175] } },
+  "kettlebell-swing": { ...FEET, bend: { elbow: [165, 180] } },
+  "good-morning": { ...FEET, bend: { knee: [125, 175] } },
+  "single-leg-rdl": { ...FEET, bend: { elbow: [170, 180], knee: [140, 180] }, side: 0 },
+  "glute-bridge": { ...FEET },
+  "single-leg-glute-bridge": { ...FEET, side: 0 },
+  "barbell-bench-press": { still: ["shoulders", ...LEGS], start: { elbow: [150, 180] }, end: { elbow: [50, 105] } },
+  "dumbbell-bench-press": PRESS(),
+  "incline-bench-press": { still: ["shoulders", ...LEGS], start: { elbow: [145, 180] }, end: { elbow: [40, 105] } },
+  "floor-press": PRESS(),
+  "kettlebell-floor-press": PRESS(),
+  "dumbbell-fly": { still: ["shoulders", ...LEGS], bend: { elbow: [150, 172] } },
+  "push-up": { ...PLANKY, end: { elbow: [40, 100] } },
+  "knee-push-up": { still: ["hands", "knees"], end: { elbow: [35, 100] } },
+  "incline-push-up": { ...PLANKY, end: { elbow: [25, 100] } },
+  dips: { still: ["hands"], end: { elbow: [60, 110] } },
+  "bench-dips": { still: ["hands", "ankles"], end: { elbow: [50, 115] } },
+  "overhead-press": { still: ["shoulders", ...LEGS], end: { elbow: [155, 180] } },
+  "kettlebell-overhead-press": { still: ["shoulders", ...LEGS], end: { elbow: [160, 180] }, side: 0 },
+  "pull-up": { still: ["hands"], start: { elbow: [150, 180] }, end: { elbow: [35, 90] } },
+  "chin-up": { still: ["hands"], start: { elbow: [150, 180] }, end: { elbow: [25, 80] } },
+  "barbell-row": { still: ["shoulders", ...LEGS], start: { elbow: [145, 180] }, end: { elbow: [40, 105] } },
+  "dumbbell-row": { still: ["shoulders", ...LEGS], forearmUpright: 12, end: { elbow: [60, 110] }, side: 0 },
+  "kettlebell-row": { still: ["shoulders", ...LEGS], forearmUpright: 12, end: { elbow: [60, 110] }, side: 0 },
+  "inverted-row": { ...PLANKY, start: { elbow: [150, 180] } },
+  "straight-arm-pulldown": { still: ["shoulders", ...LEGS], bend: { elbow: [160, 178] } },
+  shrug: { still: LEGS, bend: { elbow: [165, 180] } },
+  "band-row": { still: ["shoulders", ...LEGS], start: { elbow: [155, 180] }, end: { elbow: [45, 120] } },
+  "barbell-curl": CURL, "dumbbell-curl": CURL, "cable-curl": CURL, "preacher-curl": CURL,
+  "dumbbell-overhead-extension": EXT, "skull-crusher": EXT, "triceps-kickback": EXT,
+  "lateral-raise": { still: ["shoulders", ...LEGS], bend: { elbow: [150, 172] } },
+  "front-raise": { still: ["shoulders", ...LEGS], bend: { elbow: [160, 178] } },
+  "rear-delt-fly": { still: ["shoulders", ...LEGS], bend: { elbow: [150, 172] } },
+  "upright-row": { still: ["shoulders", ...LEGS], end: { elbow: [40, 100] } },
+  "leg-extension": { still: ["shoulders", "hips", "knees", "hands"], start: { knee: [75, 105] }, end: { knee: [165, 180] } },
+  "lying-leg-curl": { still: ["shoulders", "hips", "knees", "hands"], start: { knee: [165, 180] }, end: { knee: [60, 105] } },
+  "hip-abduction": { still: ["hips"], bend: { knee: [170, 180] }, side: 0 },
+  "standing-calf-raise": { bend: { knee: [165, 180] } },
+  plank: { still: ["elbows", "hands"], end: { knee: [168, 180] } },
+  crunch: { still: LEGS },
+  "sit-up": { still: LEGS },
+  "hanging-leg-raise": { still: ["hands"], bend: { knee: [170, 180] } },
+  "hanging-knee-raise": { still: ["hands"] },
+  "lying-leg-raise": { still: ["shoulders", "hips"], bend: { knee: [170, 180] } },
+  "russian-twist": { still: LEGS },
+  "bird-dog": { still: ["shoulders", "hips"], bend: { elbow: [170, 180] } },
+  "cable-crunch": { still: LEGS },
+  "pallof-press": { still: ["shoulders", ...LEGS] },
+  "hip-flexor-stretch": { still: ["knees"], side: 1 },
+  "hamstring-stretch": { ...FEET, bend: { knee: [160, 180] }, side: 0 },
+  "childs-pose": { still: ["knees", "ankles"] },
+  "pistol-squat-assisted": { ...FEET, end: { knee: [50, 100] }, side: 0 },
+  "jump-squat": {},
+  "box-jump": {},
+  "decline-push-up": { ...PLANKY, end: { elbow: [40, 100] } },
+  "diamond-push-up": { ...PLANKY, end: { elbow: [30, 100] } },
+  "pike-push-up": { still: ["hands", "ankles"], bend: { knee: [160, 180] } },
+  "arnold-press": PRESSOVER,
+  "landmine-press": { still: ["shoulders", ...LEGS], start: { elbow: [30, 90] }, end: { elbow: [145, 180] }, side: 0 },
+  "band-pulldown": { still: ["shoulders", ...LEGS], start: { elbow: [160, 180] }, end: { elbow: [25, 80] } },
+  "concentration-curl": { ...CURL, side: 0 },
+  "prone-y-raise": { still: LEGS, bend: { elbow: [165, 180] } },
+  "mountain-climber": { still: ["hands", "shoulders", "hips"] },
+  "ab-wheel": { still: ["knees", "ankles"], bend: { elbow: [150, 180] } },
+  "bicycle-crunch": { still: ["hips"] },
+  "hollow-hold": { still: ["hips"], bend: { knee: [170, 180], elbow: [165, 180] } },
+  "flutter-kicks": { still: ["shoulders", "hips"], bend: { knee: [170, 180] } },
+  burpee: {},
+  "jumping-jacks": {},
+  "high-knees": {},
+  "bear-crawl": { still: ["shoulders", "hips"] },
+  "kettlebell-clean": { ...FEET },
+  thruster: { ...FEET, start: { knee: [55, 95] }, end: { elbow: [165, 180] } },
+  "rowing-machine": { still: ["ankles"] },
+  "worlds-greatest-stretch": { still: ["ankles", "hips"] },
+  "thoracic-rotation": { still: ["hips", "knees", "ankles"] },
+} satisfies Record<string, Rule>);
 const angle = (a: V, b: V, c: V) => (Math.acos(Math.max(-1, Math.min(1, dot(norm(sub(a, b)), norm(sub(c, b)))))) * 180) / Math.PI;
 let bad = 0;
 const fail = (k: string, m: string) => {
@@ -60,6 +158,19 @@ for (const m of MOVES_3D) {
   const sides = r.side != null ? [r.side] : m.key === "cable-lateral-raise" || m.key === "single-leg-calf-raise" ? [0] : [0, 1];
   const N = 40;
   const S: Solved[] = Array.from({ length: N + 1 }, (_, i) => solveKey(keyAt(m, ((m.keys.length - 1) * i) / N)));
+  const miss = Math.max(...S.map((s) => s.miss)) * 100;
+  if (miss > 1.5) fail(m.key, `a hand or foot falls ${miss.toFixed(1)} cm short of what it should touch`);
+  if (new Set(m.tempo.map((p) => p.to)).size && Math.max(...m.tempo.map((p) => p.to)) > m.keys.length - 1) fail(m.key, "tempo goes past the last pose");
+  // knees must bend forward, never backward (any foot well below the hips)
+  const backward = S.some((s) =>
+    [0, 1].some((i) => {
+      const l = sub(s.ankles[i], s.hips[i]);
+      const at = add(s.hips[i], mul(l, dot(sub(s.knees[i], s.hips[i]), l) / dot(l, l)));
+      const off = sub(s.knees[i], at);
+      return s.fwd[1] > -0.97 && l[1] < -0.35 && off[1] * 0.5 + off[2] < -0.02;
+    })
+  );
+  if (backward) fail(m.key, "a knee bends backward");
   for (const i of sides) {
     for (const j of r.still ?? []) {
       const d = Math.max(...S.map((s) => len(sub(s[j][i], S[0][j][i])))) * 100;
@@ -88,7 +199,7 @@ for (const m of MOVES_3D) {
     if (r.straightPath) {
       const p = S.map((s) => (r.straightPath === "hands" ? s.hands[i] : s.chest));
       const w = Math.max(...p.map((x) => Math.hypot(x[0] - p[0][0], x[2] - p[0][2]))) * 100;
-      if (w > 6) fail(m.key, `${r.straightPath} drift ${w.toFixed(1)} cm sideways`);
+      if (w > 5) fail(m.key, `${r.straightPath} drift ${w.toFixed(1)} cm sideways`);
     }
     // Nothing through the floor, and no hand or elbow inside the head or trunk.
     for (const s of S) {
@@ -111,6 +222,24 @@ for (const m of MOVES_3D) {
       if (inTrunk) fail(m.key, `${n} goes into the body`);
     }
   }
+}
+const seen = new Map<string, string>();
+for (const m of MOVES_3D)
+  for (const a of Array.from(new Set([m.name.toLowerCase(), ...m.aliases]))) {
+    if (seen.has(a)) fail(m.key, `name "${a}" also belongs to ${seen.get(a)}`);
+    seen.set(a, m.key);
+  }
+// Names that once showed the wrong exercise.
+const NAMES: Record<string, string | null> = {
+  "Dumbbell calf raise": "standing-calf-raise", "Seated dumbbell lateral raise": "lateral-raise", "Band lateral raise": "lateral-raise",
+  "Dumbbell chest fly": "dumbbell-fly", "Neutral-grip dumbbell bench press": "dumbbell-bench-press", "Reverse pec deck": "rear-delt-fly",
+  "Captain's chair leg raise": "hanging-leg-raise", "Quadruped arm leg raise": "bird-dog", "Step-up with knee raise": "step-up",
+  Squats: "bodyweight-squat", "Seated dumbbell overhead triceps extension": "dumbbell-overhead-extension", "Kettlebell Halo": null,
+  "Decline dumbbell bench press": null, "Pec Deck / Cable Fly": "pec-deck",
+};
+for (const [n, want] of Object.entries(NAMES)) {
+  const got = matchMove3D(n)?.move.key ?? null;
+  if (got !== want) fail(n, `shows ${got}, want ${want}`);
 }
 console.log(bad ? `${bad} problem(s)` : `All ${MOVES_3D.filter((m) => !m.loop).length} moves pass`);
 process.exit(bad ? 1 : 0);

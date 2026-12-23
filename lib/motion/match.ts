@@ -58,6 +58,12 @@ const EQUIP_WORDS: [RegExp, MotionDef["equipment"][number]][] = [
   [/\bband\b/, "band"], [/\bmachine\b/, "machine"], [/\bkettlebell\b/, "kettlebell"],
 ];
 
+// The motion whose name or alias is exactly this exercise (no loose matching).
+export function exactMotion(exerciseName: string): MotionDef | null {
+  const n = normalizeName(exerciseName ?? "");
+  return n ? (index().find((e) => e.phrase === n)?.def ?? null) : null;
+}
+
 const cache = new Map<string, MotionDef | null>();
 
 export function matchMotion(exerciseName: string): MotionDef | null {
