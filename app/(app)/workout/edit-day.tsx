@@ -7,6 +7,7 @@ import { LOAD_TYPE_OPTIONS, MAX_DAY_ITEMS, type DayItem, type DayItemInput } fro
 import { formatLoad, loadUnitLabel, type LoadType } from "@/lib/program-schema";
 import { CATEGORY_LABEL, guessCategory, type Category } from "@/lib/home-swaps";
 import { ErrorLine, Sheet, newKey } from "./sheet";
+import { Chevron, RowText } from "@/components/app/ui";
 import { SwapPicker, type Picked } from "./swap-picker";
 import { radioKeys } from "@/components/app/a11y";
 
@@ -71,9 +72,9 @@ const rx = (r: Row) =>
   [r.sets && r.reps ? `${r.sets} × ${r.reps}` : r.reps, formatLoad(numOrNull(r.load), r.load_type)].filter(Boolean).join(" · ");
 
 const iconBtn =
-  "flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-control-border bg-card";
+  "flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-segment";
 
-// "Edit day…" beside the day dropdown → a solid sheet to swap / edit / remove /
+// "Edit this day" under the exercises → a solid sheet to swap / edit / remove /
 // add exercises and activities, for this week only or from now on. No AI.
 export function EditDay({
   dayId,
@@ -220,7 +221,7 @@ export function EditDay({
     view.kind === "swap" && swapRow ? `Swap ${swapRow.name}` : view.kind === "add" ? "Add an exercise" : `Edit ${dayName}`;
   const subtitle =
     view.kind === "swap" && swapRow?.category ? CATEGORY_LABEL[swapRow.category] : null;
-  const smallField = "field tnum w-full bg-card px-2.5 text-[15px] font-bold outline-none focus:border-green";
+  const smallField = "field tnum w-full bg-card px-2.5 text-sm font-bold outline-none focus:border-green";
 
   return (
     <>
@@ -229,9 +230,12 @@ export function EditDay({
         type="button"
         aria-haspopup="dialog"
         onClick={openSheet}
-        className="btn-secondary shrink-0 px-3.5 text-[13px]"
+        className="row"
       >
-        Edit day…
+        <RowText title="Edit this day" hint="Add, remove or swap exercises" />
+        <span className="text-muted">
+          <Chevron />
+        </span>
       </button>
       {open ? (
         <Sheet
@@ -253,20 +257,20 @@ export function EditDay({
           ) : (
             <>
               {weekEdit ? (
-                <p className="rounded-[14px] bg-field px-3 py-2.5 text-xs text-muted">
+                <p className="rounded-control bg-field px-3 py-2.5 text-xs text-muted">
                   This day already has changes for this week.{" "}
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void run(() => resetDayEdits(dayId))}
-                    className="min-h-[40px] font-semibold text-ink underline"
+                    className="min-h-[44px] font-semibold text-ink underline"
                   >
                     Reset to the plan
                   </button>
                 </p>
               ) : null}
               {rows.length ? (
-                <ul className="overflow-hidden rounded-[16px] border border-control-border">
+                <ul className="overflow-hidden rounded-tile border border-control-border">
                   {rows.map((r, i) => {
                     const last = i === rows.length - 1;
                     if (editing === r.key && !r.activity) {
@@ -277,13 +281,13 @@ export function EditDay({
                             <button
                               type="button"
                               onClick={() => setEditing(null)}
-                              className="min-h-[40px] px-1 text-[11px] font-bold text-green"
+                              className="min-h-[44px] px-1 text-xs font-bold text-green"
                             >
                               Done editing
                             </button>
                           </div>
                           <div className="grid grid-cols-3 gap-1.5">
-                            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+                            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                               Sets
                               <input
                                 value={r.sets}
@@ -292,7 +296,7 @@ export function EditDay({
                                 className={smallField}
                               />
                             </label>
-                            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+                            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                               Reps
                               <input
                                 value={r.reps}
@@ -301,7 +305,7 @@ export function EditDay({
                                 className={smallField}
                               />
                             </label>
-                            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+                            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                               Load ({loadUnitLabel(r.load_type)})
                               <input
                                 value={r.load}
@@ -312,12 +316,12 @@ export function EditDay({
                               />
                             </label>
                           </div>
-                          <label className="flex items-center gap-2 text-[11px] font-semibold text-muted">
+                          <label className="flex items-center gap-2 text-xs font-semibold text-muted">
                             Load type
                             <select
                               value={r.load_type ?? "none"}
                               onChange={(e) => patch(r.key, { load_type: e.target.value as LoadType })}
-                              className="field min-h-[40px] min-w-0 flex-1 bg-card text-[13px] font-semibold text-ink"
+                              className="field min-h-[44px] min-w-0 flex-1 bg-card text-sm font-semibold text-ink"
                             >
                               {LOAD_TYPE_OPTIONS.map((o) => (
                                 <option key={o.value} value={o.value}>
@@ -350,7 +354,7 @@ export function EditDay({
                               type="button"
                               aria-label={`Swap ${r.name}`}
                               onClick={() => setView({ kind: "swap", key: r.key })}
-                              className="flex min-h-[40px] items-center rounded-control border border-control-border bg-card px-2.5 text-xs font-bold text-ink"
+                              className="flex min-h-[44px] items-center rounded-control border border-control-border bg-card px-2.5 text-xs font-bold text-ink"
                             >
                               Swap
                             </button>
@@ -379,13 +383,13 @@ export function EditDay({
                   })}
                 </ul>
               ) : (
-                <p className="rounded-[14px] bg-field px-3 py-2.5 text-sm text-muted">No exercises left. Add one below.</p>
+                <p className="rounded-control bg-field px-3 py-2.5 text-sm text-muted">No exercises left. Add one below.</p>
               )}
 
               {activity ? (
-                <div className="flex flex-col gap-2 rounded-[16px] border border-control-border p-3">
+                <div className="flex flex-col gap-2 rounded-tile border border-control-border p-3">
                   <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
-                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                       Activity
                       <input
                         value={activity.name}
@@ -393,10 +397,10 @@ export function EditDay({
                         autoFocus
                         onChange={(e) => setActivity({ ...activity, name: e.target.value })}
                         placeholder="e.g. Badminton"
-                        className="field w-full bg-card text-[15px] font-semibold outline-none placeholder:font-medium placeholder:text-muted focus:border-green"
+                        className="field w-full bg-card text-sm font-semibold outline-none placeholder:font-medium placeholder:text-muted focus:border-green"
                       />
                     </label>
-                    <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+                    <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
                       Minutes
                       <input
                         value={activity.minutes}
@@ -407,10 +411,10 @@ export function EditDay({
                     </label>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setActivity(null)} className="btn-secondary text-[13px]">
+                    <button type="button" onClick={() => setActivity(null)} className="btn-secondary text-sm">
                       Cancel
                     </button>
-                    <button type="button" onClick={addActivity} className="btn-primary btn-primary-green text-[13px]">
+                    <button type="button" onClick={addActivity} className="btn-primary text-sm">
                       Add
                     </button>
                   </div>
@@ -420,14 +424,14 @@ export function EditDay({
                   <button
                     type="button"
                     onClick={() => setView({ kind: "add" })}
-                    className="min-h-[44px] rounded-control border border-dashed border-muted text-[13px] font-bold text-ink"
+                    className="min-h-[44px] rounded-control border border-dashed border-muted text-sm font-bold text-ink"
                   >
                     + Add exercise
                   </button>
                   <button
                     type="button"
                     onClick={() => setActivity({ name: "", minutes: "60" })}
-                    className="min-h-[44px] rounded-control border border-dashed border-muted text-[13px] font-bold text-ink"
+                    className="min-h-[44px] rounded-control border border-dashed border-muted text-sm font-bold text-ink"
                   >
                     + Add activity
                   </button>
@@ -442,7 +446,7 @@ export function EditDay({
                   role="radiogroup"
                   aria-labelledby={applyId}
                   onKeyDown={radioKeys(MODES, mode, setMode, (m) => m === "week" && weekEnded)}
-                  className="grid grid-cols-2 rounded-[12px] bg-segment p-[3px]"
+                  className="grid grid-cols-2 rounded-control bg-segment p-[3px]"
                 >
                   {(
                     [
@@ -461,16 +465,16 @@ export function EditDay({
                         tabIndex={on ? 0 : -1}
                         disabled={off}
                         onClick={() => setMode(m)}
-                        className={`min-h-[40px] rounded-control text-[13px] disabled:opacity-55 ${
-                          on ? "bg-ink font-bold text-card" : "font-semibold text-muted"
-                        }`}
+                        className={`min-h-[44px] rounded-control text-sm disabled:opacity-55 ${
+ on ? "bg-ink font-bold text-card" : "font-semibold text-muted"
+ }`}
                       >
                         {label}
                       </button>
                     );
                   })}
                 </div>
-                <p className="text-[11px] text-muted">
+                <p className="text-xs text-muted">
                   {weekEnded
                     ? "This week has ended, so changes go into your plan."
                     : mode === "week"
@@ -482,10 +486,10 @@ export function EditDay({
               </div>
 
               <ErrorLine error={error} />
-              <button type="button" disabled={busy} onClick={save} className="btn-primary btn-primary-green w-full text-[15px]">
+              <button type="button" disabled={busy} onClick={save} className="btn-primary w-full text-sm">
                 {busy ? "Saving…" : "Save changes"}
               </button>
-              <p className="text-center text-[11px] text-muted">
+              <p className="text-center text-xs text-muted">
                 Your changes save straight away. Your coach sees them in the weekly review.
               </p>
             </>

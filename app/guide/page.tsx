@@ -13,7 +13,7 @@ export const dynamic = "force-static";
 
 function Chip({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex min-h-8 items-center self-start rounded-lg bg-segment px-2.5 text-xs font-semibold text-ink">
+    <span className="inline-flex min-h-8 items-center self-start rounded-control bg-segment px-2.5 text-xs font-semibold text-ink">
       {children}
     </span>
   );
@@ -62,7 +62,7 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     title: "Turn on reminders",
     body: (
       <>
-        <b>Goals → Profile → Notifications</b> → switch on <b>Allow on this phone</b> → <b>Allow</b>.
+        <b>Your initial (top right) → Notifications</b> → switch on <b>Allow on this phone</b> → <b>Allow</b>.
       </>
     ),
   },
@@ -70,7 +70,7 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     title: "Connect your Watch (optional)",
     body: (
       <>
-        <b>Goals → Profile → Watch &amp; phone sync</b> → <b>Copy my key</b> → <b>Add the shortcut</b>, paste the key,
+        <b>Your initial (top right) → Watch and phone sync</b> → <b>Copy my key</b> → <b>Add the shortcut</b>, paste the key,
         run it once and tap <b>Allow</b>. Then add 3 automations.
       </>
     ),
@@ -85,17 +85,17 @@ export default function GuidePage() {
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-20 -top-[60px] h-[280px] w-[280px]"
-          style={{ background: "radial-gradient(closest-side, var(--ember-glow), transparent)" }}
+          style={{ background: "radial-gradient(closest-side, var(--guide-glow), transparent)" }}
         />
-        <div className="relative mx-auto w-full max-w-md px-5 pb-[26px] pt-7">
+        <div className="relative mx-auto w-full max-w-md px-[22px] pb-[26px] pt-7">
           <div className="flex items-center gap-2.5">
             <XclrMark size={34} />
             <span className="font-display font-bold tracking-[0.24em]">XCLR</span>
           </div>
-          <h1 className="mb-1.5 mt-[22px] font-display text-[34px] font-extrabold leading-none tracking-[-0.04em]">
+          <h1 className="mb-1.5 mt-[22px] font-display text-3xl font-extrabold leading-none tracking-[-0.04em]">
             Get started
             <br />
-            <span className="text-ember">in 5 minutes.</span>
+            <span className="text-[var(--orb-mid)]">in 5 minutes.</span>
           </h1>
           <p className="text-sm text-night-muted">
             Everything you need, step by step. Xclr is invite-only — ask Dave first.
@@ -103,13 +103,13 @@ export default function GuidePage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-col gap-3 px-4 py-[18px]">
+      <main className="mx-auto flex w-full max-w-md flex-col gap-3 px-[22px] py-[18px]">
         <ol className="flex flex-col gap-3">
           {STEPS.map((s, i) => (
-            <li key={s.title} className="glass grid grid-cols-[40px_1fr] gap-3 !rounded-[20px] p-4">
+            <li key={s.title} className="grid grid-cols-[40px_1fr] gap-3 border-t border-hairline py-4 first:border-t-0">
               <span
                 aria-hidden="true"
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-ink font-display text-[17px] font-bold text-card"
+                className="flex h-10 w-10 items-center justify-center rounded-control bg-ink font-display text-lg font-bold text-paper"
               >
                 {i + 1}
               </span>
@@ -118,18 +118,18 @@ export default function GuidePage() {
                   <span className="sr-only">Step {i + 1}: </span>
                   {s.title}
                 </h2>
-                <p className="text-sm leading-normal text-band-secondary">{s.body}</p>
+                <p className="text-sm leading-normal text-muted">{s.body}</p>
                 {s.extra}
               </div>
             </li>
           ))}
         </ol>
 
-        <section aria-labelledby="every-day-h" className="mt-1.5 flex flex-col gap-2 rounded-[20px] bg-ink p-4 text-night-text">
+        <section aria-labelledby="every-day-h" className="mt-1.5 flex flex-col gap-2 rounded-tile bg-segment p-4 text-ink">
           <h2 id="every-day-h" className="font-display text-lg font-bold">
             Every day
           </h2>
-          <ul className="text-sm leading-[1.6] text-night-soft">
+          <ul className="text-sm leading-[1.6] text-ink">
             <li>
               • <b>Food:</b> type it in Coach — “adobo and 1 cup rice”
             </li>
@@ -137,7 +137,7 @@ export default function GuidePage() {
               • <b>Train:</b> open today’s session, log your sets
             </li>
             <li>
-              • <b>Stuck on a move?</b> Show move or ▶ Watch how
+              • <b>Stuck on a move?</b> Show move or Video
             </li>
             <li>
               • <b>Sundays:</b> check your weekly review

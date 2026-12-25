@@ -17,7 +17,7 @@ export async function endMyDay(): Promise<Result> {
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, error: "You're signed out." };
   const clock = await getUserTz(supabase, user.id);
-  if (clock.mode !== "tap") return { ok: false, error: "Turn on \"When I tap End my day\" in Profile first." };
+  if (clock.mode !== "tap") return { ok: false, error: "Turn on \"When I tap End my day\" first: You → My day ends." };
   const info = dayEndInfo(clock);
   if (!info.canEnd) return { ok: false, error: "You can end your day from 6 PM." };
   const { error } = await supabase

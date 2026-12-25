@@ -38,13 +38,13 @@ function Marker({
       <span
         aria-hidden="true"
         className={`absolute left-0 top-0 w-0.5 -translate-x-1/2 ${tone === "ink" ? "bg-ink" : "bg-green"} ${
-          row === 0 ? "h-2.5" : "h-[26px]"
-        }`}
+ row === 0 ? "h-2.5" : "h-[26px]"
+ }`}
       />
       <span
-        className={`absolute whitespace-nowrap text-[11px] font-bold ${row === 0 ? "top-3" : "top-7"} ${
-          tone === "ink" ? "text-ink" : "text-green"
-        } ${anchorClass(pct)}`}
+        className={`absolute whitespace-nowrap text-xs font-bold ${row === 0 ? "top-3" : "top-7"} ${
+ tone === "ink" ? "text-ink" : "text-green"
+ } ${anchorClass(pct)}`}
       >
         {label}
       </span>
@@ -77,17 +77,17 @@ export function BmiSnapshot({
 
   return (
     <>
-      <section aria-label="Your BMI" className="glass flex flex-col gap-3 p-4">
+      <section aria-label="Your BMI" className="panel flex flex-col gap-3 p-4">
         <div className="flex items-baseline justify-between gap-3">
           <div>
             <p className="text-xs text-muted">Your BMI</p>
-            <p className="tnum font-display text-[40px] font-bold leading-none text-ink">
+            <p className="tnum font-display text-3xl font-bold leading-none text-ink">
               {ok ? now.toFixed(1) : "—"}
             </p>
           </div>
           <div className="text-right">
             <p className="text-xs text-muted">At your goal</p>
-            <p className="tnum font-display text-[26px] font-bold text-green">{ok ? goal.toFixed(1) : "—"}</p>
+            <p className="tnum font-display text-2xl font-bold text-green">{ok ? goal.toFixed(1) : "—"}</p>
           </div>
         </div>
 
@@ -117,7 +117,7 @@ export function BmiSnapshot({
               )}
             </div>
           ) : null}
-          <div aria-hidden="true" className="grid grid-cols-4 gap-1 text-center text-[11px] leading-snug text-muted">
+          <div aria-hidden="true" className="grid grid-cols-4 gap-1 text-center text-xs leading-snug text-muted">
             {BMI_RANGES.map((r) => (
               <div key={r.band}>
                 <strong className="text-ink">{r.label}</strong>

@@ -17,14 +17,14 @@ export default async function NotInvitedPage({
   // ?err=1 — middleware couldn't check access (database hiccup) and failed closed.
   if (searchParams.err === "1") {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-3.5 px-6">
+      <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col justify-center gap-3.5 px-6">
         <XclrMark />
-        <h1 className="font-display text-[26px] font-bold tracking-[-0.02em] text-ink">Something went wrong</h1>
-        <p className="text-[15px] leading-normal text-band-secondary">
+        <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">Something went wrong</h1>
+        <p className="text-sm leading-normal text-muted">
           Xclr couldn&apos;t check your access just now. Try again in a minute.
         </p>
         <div className="mt-2 flex flex-col gap-2">
-          <Link href="/" className="btn-primary min-h-[50px] w-full text-[15px]">
+          <Link href="/" className="btn-primary min-h-[50px] w-full text-sm">
             Try again
           </Link>
         </div>
@@ -38,12 +38,12 @@ export default async function NotInvitedPage({
   const email = normEmail(user?.email) || (isEmail(fromQuery) ? fromQuery : "");
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-3.5 px-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col justify-center gap-3.5 px-6">
       <XclrMark />
-      <h1 className="font-display text-[26px] font-bold tracking-[-0.02em] text-ink">
+      <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
         {paused ? "Your Xclr access is paused" : "Xclr is invite-only for now"}
       </h1>
-      <p className="text-[15px] leading-normal text-band-secondary">
+      <p className="text-sm leading-normal text-muted">
         {paused ? (
           <>
             {email ? (
@@ -68,7 +68,7 @@ export default async function NotInvitedPage({
       <div className="mt-2 flex flex-col gap-2">
         <SwitchAccountButton />
         {paused && user ? (
-          <Link href="/leave" className="btn-secondary min-h-[50px] w-full text-[15px] text-ember-text">
+          <Link href="/leave" className="btn-secondary min-h-[50px] w-full text-sm text-ember-text">
             Delete my data
           </Link>
         ) : null}

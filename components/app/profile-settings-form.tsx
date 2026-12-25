@@ -27,9 +27,13 @@ const TIMEZONES: { value: string; label: string }[] = [
   { value: "UTC", label: "UTC" },
 ];
 
+// Two pages share this form (You → Units, You → My day ends); each shows its
+// own part and saves the rest unchanged.
 export function ProfileSettingsForm({
+  part,
   initial,
 }: {
+  part: "units" | "day";
   initial: { weight_unit: "kg" | "lbs"; timezone: string; day_end_mode: DayEndMode; day_end_hour: number };
 }) {
   const router = useRouter();
@@ -63,7 +67,9 @@ export function ProfileSettingsForm({
   }
 
   return (
-    <ProfileSection title="Settings" id="profile-settings">
+    <ProfileSection title={part === "units" ? "Units" : "My day ends"} id="profile-settings">
+      {part === "units" ? (
+        <>
       <ChipGroup label="Weight unit">
         {(["kg", "lbs"] as const).map((u) => (
           <Chip key={u} role="radio" on={unit === u} onClick={() => setUnit(u)}>
@@ -71,7 +77,7 @@ export function ProfileSettingsForm({
           </Chip>
         ))}
       </ChipGroup>
-      <p className="-mt-2 text-xs font-medium text-muted">Display only — Xclr always stores kilograms.</p>
+      <p className="-mt-3 text-xs font-medium text-muted">Display only. Xclr always stores kilograms.</p>
 
       <label className="block">
         <FieldTitle>Timezone</FieldTitle>
@@ -86,7 +92,9 @@ export function ProfileSettingsForm({
           Sets when your day starts for food, sleep and training.
         </span>
       </label>
-
+        </>
+      ) : (
+        <>
       <ChipGroup label="My day ends">
         {(
           [
@@ -120,13 +128,15 @@ export function ProfileSettingsForm({
           </select>
         </label>
       ) : null}
-      <p className="-mt-2 text-xs font-medium text-muted">
+      <p className="-mt-3 text-xs font-medium text-muted">
         {dayMode === "midnight"
           ? "Food you log after 12 AM counts toward the new day."
           : dayMode === "time"
             ? `Up late? Food you log before ${hourLabel(dayHour)} still counts toward the day before.`
             : `Tap End my day on Today (from 6 PM). Forget, and it ends at ${hourLabel(dayHour)}.`}
       </p>
+        </>
+      )}
 
       <SaveRow busy={busy} error={error} saved={saved} onSave={() => void save()} />
     </ProfileSection>

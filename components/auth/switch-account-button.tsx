@@ -29,7 +29,7 @@ export function SwitchAccountButton() {
 
   return (
     <>
-      <button type="button" onClick={() => void run()} disabled={busy} className="btn-secondary min-h-[50px] w-full text-[15px] font-bold">
+      <button type="button" onClick={() => void run()} disabled={busy} className="btn-secondary min-h-[50px] w-full text-sm font-bold">
         {busy ? "Opening Google…" : "Try a different Google account"}
       </button>
       {error ? (

@@ -34,14 +34,14 @@ export function PhotoRecent({ photos }: { photos: RecentPhoto[] }) {
 
   return (
     <section className="mt-2 flex flex-col gap-2" aria-labelledby="recent-photos-h">
-      <h2 id="recent-photos-h" className="px-1 text-sm font-bold text-ink">
+      <h2 id="recent-photos-h" className="text-sm font-bold text-ink">
         Recent photos (auto-delete)
       </h2>
-      <p className="-mt-1 px-1 text-xs text-muted">
+      <p className="-mt-1 text-xs text-muted">
         Each photo deletes itself 48 hours after you take it.
       </p>
       {error ? (
-        <p role="alert" className="px-1 text-sm font-medium text-ember-text">
+        <p role="alert" className="text-sm font-medium text-ember-text">
           {error}
         </p>
       ) : null}
@@ -57,13 +57,13 @@ export function PhotoRecent({ photos }: { photos: RecentPhoto[] }) {
               <img
                 src={p.thumbUrl}
                 alt={`${PHOTO_KIND_LABEL[p.kind]} photo`}
-                className="h-12 w-12 flex-none rounded-xl object-cover"
+                className="h-12 w-12 flex-none rounded-control object-cover"
                 onError={() => setBroken((s) => new Set(s).add(p.id))}
               />
             ) : (
               <div
                 aria-hidden
-                className="h-12 w-12 flex-none rounded-xl bg-segment"
+                className="h-12 w-12 flex-none rounded-control bg-segment"
               />
             )}
             <div className="min-w-0 flex-1">
@@ -76,7 +76,7 @@ export function PhotoRecent({ photos }: { photos: RecentPhoto[] }) {
               type="button"
               onClick={() => remove(p.id)}
               disabled={busyId === p.id}
-              className="btn-secondary px-3 text-[13px]"
+              className="btn-secondary px-3 text-sm"
             >
               {busyId === p.id ? "Deleting…" : "Delete now"}
             </button>

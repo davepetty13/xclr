@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { lookupBarcode, logScannedFood, readNutritionLabel } from "@/app/(app)/food/scan-actions";
@@ -37,7 +38,7 @@ const SOURCE_LINE: Record<ScannedProduct["source"], string> = {
   mine: "Your saved numbers",
   xclr: "Saved in Xclr",
   open_food_facts: "From Open Food Facts (public database)",
-  label: "Read from your label photo — check them",
+  label: "Read from your label photo, check them",
   manual: "Typed by you",
 };
 
@@ -46,12 +47,17 @@ export function BarcodeScanner({ userId, meal: mealIn }: { userId: string; meal:
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={triggerRef} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} className="btn-primary flex w-full items-center justify-center gap-2 text-sm">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-          <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8" />
-        </svg>
-        Scan barcode
-      </button>
+      <div className="flex gap-2">
+        <button ref={triggerRef} type="button" aria-haspopup="dialog" onClick={() => setOpen(true)} aria-label="Scan a barcode" className="btn-secondary flex-1 !px-1 text-sm">
+          Scan
+        </button>
+        <Link href="/photo?kind=food" aria-label="Log food from a photo" className="btn-secondary flex-1 !px-1 text-sm">
+          Photo
+        </Link>
+        <Link href="/chat" className="btn-secondary flex-1 !px-1 text-sm">
+          Tell coach
+        </Link>
+      </div>
       {open ? (
         <ScannerFlow
           userId={userId}
@@ -277,29 +283,29 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
       role="dialog"
       aria-modal="true"
       aria-labelledby={headingId}
-      className={`fixed inset-0 z-40 outline-none ${stage === "camera" || stage === "looking" ? "bg-ink" : ""}`}
+      className={`fixed inset-0 z-40 outline-none ${stage === "camera" || stage === "looking" ? "bg-night" : ""}`}
     >
       {/* Camera stays behind everything while scanning */}
       {stage === "camera" || stage === "looking" ? (
-        <div className="absolute inset-0 flex flex-col text-paper">
+        <div className="absolute inset-0 flex flex-col text-night-text">
           <video ref={videoRef} muted playsInline className="absolute inset-0 h-full w-full object-cover" />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-[36%] h-40 rounded-[22px] border-[3px] border-paper shadow-[0_0_0_999px_var(--scrim)]">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-[36%] h-40 rounded-[22px] border-[3px] border-night-text shadow-[0_0_0_999px_var(--camera-shade)]">
             <span className="absolute inset-x-4 top-1/2 h-0.5 bg-ember" />
           </div>
           <div className="relative flex items-center justify-between px-4 pt-[calc(14px+env(safe-area-inset-top))]">
-            <button type="button" onClick={close} aria-label="Close scanner" className="btn-ghost-on-dark !min-h-[44px] h-11 w-11 !px-0">
+            <button type="button" onClick={close} aria-label="Close scanner" className="btn-camera w-11 !px-0">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
             </button>
-            <h2 id={headingId} className="text-[15px] font-bold">
+            <h2 id={headingId} className="text-sm font-bold">
               Scan barcode
             </h2>
             <span className="h-11 w-11" />
           </div>
-          <p aria-live="polite" className="relative mt-auto px-6 text-center text-[15px] font-semibold">
-            {stage === "looking" ? "Looking it up…" : camError ?? "Point at the barcode — it scans by itself"}
+          <p aria-live="polite" className="relative mt-auto px-6 text-center text-sm font-semibold">
+            {stage === "looking" ? "Looking it up…" : camError ?? "Point at the barcode, it scans by itself"}
           </p>
           {error ? (
-            <p role="alert" className="relative mx-6 mt-2 rounded-control bg-paper px-3 py-2 text-center text-xs font-semibold text-ember-text">
+            <p role="alert" className="relative mx-6 mt-2 rounded-control bg-night px-3 py-2 text-center text-sm font-semibold text-night-text">
               {error}
             </p>
           ) : null}
@@ -324,9 +330,9 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder="Or type the number"
-              className="min-h-[48px] min-w-0 flex-1 rounded-control bg-paper px-3 text-sm text-ink"
+              className="min-h-[48px] min-w-0 flex-1 rounded-control bg-night-text px-3 text-base text-night placeholder:text-night placeholder:opacity-70"
             />
-            <button type="submit" disabled={stage === "looking"} className="btn-on-dark text-sm">
+            <button type="submit" disabled={stage === "looking"} className="btn-camera">
               Look up
             </button>
           </form>
@@ -365,15 +371,15 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
               </>
             ) : stage === "new" || stage === "reading" ? (
               <>
-                <p className="text-xs font-bold tracking-[0.06em] text-muted">BARCODE {code}</p>
+                <p className="tnum text-xs text-muted">Barcode {code}</p>
                 <h2 id={headingId} className="font-display text-xl font-bold tracking-[-0.02em] text-ink">
                   New one! Snap the nutrition label
                 </h2>
                 <p className="text-sm text-muted">
-                  This product isn&apos;t in the database yet. Take one photo of the <strong className="text-ink">Nutrition Facts</strong> on the pack —
+                  This product isn&apos;t in the database yet. Take one photo of the <strong className="text-ink">Nutrition Facts</strong> on the pack.
                   Xclr reads it and remembers this barcode, so next time it&apos;s instant (for your friends too).
                 </p>
-                <label className={`btn-primary flex w-full cursor-pointer items-center justify-center text-sm ${stage === "reading" ? "pointer-events-none opacity-60" : ""}`}>
+                <label className={`btn-primary focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-green flex w-full cursor-pointer items-center justify-center text-sm ${stage === "reading" ? "pointer-events-none opacity-60" : ""}`}>
                   {stage === "reading" ? "Reading the label…" : "Snap the label"}
                   <input type="file" accept="image/*" capture="environment" onChange={onLabel} className="sr-only" disabled={stage === "reading"} />
                 </label>
@@ -385,7 +391,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
                     {error}
                   </p>
                 ) : null}
-                <p className="text-center text-[11px] text-muted">The photo is read and deleted — only the numbers you confirm are kept.</p>
+                <p className="text-center text-xs text-muted">The photo is read and deleted. Only the numbers you confirm are kept.</p>
               </>
             ) : product ? (
               <>
@@ -397,7 +403,7 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
                     <p className="text-xs text-muted">
                       {[draft.brand, draft.serving ? `1 serving = ${draft.serving}` : null].filter(Boolean).join(" · ")}
                     </p>
-                    <p className="mt-0.5 text-[11px] font-semibold text-muted">{SOURCE_LINE[product.source]}</p>
+                    <p className="mt-0.5 text-xs font-semibold text-muted">{SOURCE_LINE[product.source]}</p>
                   </div>
                   <button type="button" onClick={close} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-segment text-ink">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -434,14 +440,14 @@ function ScannerFlow({ userId, mealIn, onClose }: { userId: string; mealIn: stri
                       ["Fat", draft.fat_g, " g"],
                     ].map(([l, v, u]) => (
                       <div key={l}>
-                        <p className="text-[11px] font-bold text-muted">{l}</p>
+                        <p className="text-xs font-bold text-muted">{l}</p>
                         <p className="tnum font-display text-lg font-bold text-ink">
                           {v === "" ? "—" : v}
                           <span className="text-xs text-muted">{u}</span>
                         </p>
                       </div>
                     ))}
-                    <p className="col-span-4 text-[11px] text-muted">Per serving</p>
+                    <p className="col-span-4 text-xs text-muted">Per serving</p>
                   </div>
                 )}
 

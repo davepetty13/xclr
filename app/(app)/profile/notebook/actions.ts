@@ -111,7 +111,7 @@ export async function answerInjuryCheck(id: string, answer: "healed" | "extend" 
   if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: "That injury is gone." };
   if (answer !== "healed" && answer !== "extend" && answer !== "unsure") return { ok: false, error: "Pick an answer." };
   const { data: prof } = await supabase.from("profiles").select("health_data_consent_at").eq("id", user.id).maybeSingle();
-  if (!prof?.health_data_consent_at) return { ok: false, error: "Turn on health notes in Profile first." };
+  if (!prof?.health_data_consent_at) return { ok: false, error: "Turn on health notes first: You → Health and injuries." };
   const today = todayLocal(await getUserTz(supabase, user.id));
   const { data: row } = await supabase
     .from("medical_conditions")
@@ -150,7 +150,7 @@ export async function removeHealthItem(id: string): Promise<Result> {
   if (!user) return { ok: false, error: "You're signed out." };
   if (typeof id !== "string" || !UUID.test(id)) return { ok: false, error: "That note is gone." };
   const { data: prof } = await supabase.from("profiles").select("health_data_consent_at").eq("id", user.id).maybeSingle();
-  if (!prof?.health_data_consent_at) return { ok: false, error: "Turn on health notes in Profile first." };
+  if (!prof?.health_data_consent_at) return { ok: false, error: "Turn on health notes first: You → Health and injuries." };
   const { error } = await supabase
     .from("medical_conditions")
     .update({ active: false, updated_at: new Date().toISOString() })

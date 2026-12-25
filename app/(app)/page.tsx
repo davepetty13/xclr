@@ -9,7 +9,9 @@ import { WeightSparkline } from "@/components/app/weight-sparkline";
 import { QuickLog, type QuickLogItem } from "@/components/app/quick-log";
 import { MEALS } from "@/lib/parse-schema";
 import { getCurrentUser } from "@/lib/session";
-import { NotifyBell } from "@/components/app/notify-bell";
+import { TopActionsView } from "@/components/app/top-actions";
+import { Chevron, Orb, Ring } from "@/components/app/ui";
+import { shortDayWord, splitDayLabel } from "@/lib/day-name";
 import { loadInbox } from "@/lib/inbox";
 import { fmtSleep, toHealthDay } from "@/lib/health";
 import { AutoTour } from "@/components/app/tour-launchers";
@@ -19,12 +21,6 @@ import { dueInjuryCheck, loadNotebook } from "@/lib/coach-notebook";
 import { InjuryCheckCard } from "@/components/app/coach-notebook";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
-
-// "Asia/Manila" → "Manila"; anything unparseable falls back to the tz name.
-function cityFromTz(tz: string): string {
-  const last = tz.split("/").pop();
-  return last ? last.replace(/_/g, " ") : tz;
-}
 
 function localHour(tz: string): number {
   try {
@@ -82,7 +78,7 @@ export default async function TodayPage() {
         .limit(14),
       supabase
         .from("food_library")
-        .select("id, name, serving, kcal")
+        .select("id, name, serving, kcal, protein_g")
         .eq("user_id", user.id)
         .order("times_logged", { ascending: false })
         .limit(3),
@@ -125,7 +121,6 @@ export default async function TodayPage() {
   const kcalEaten = foods.reduce((s, f) => s + (Number(f.kcal) || 0), 0);
   const proteinNow = foods.reduce((s, f) => s + (Number(f.protein_g) || 0), 0);
   const caloriesLeft = calTarget - kcalEaten;
-  const eatenPct = Math.min(100, Math.max(0, Math.round((kcalEaten / calTarget) * 100)));
 
   // Weight tile
   const weights = (weightRows ?? []).map((w) => Number(w.kg)).filter((n) => Number.isFinite(n));
@@ -203,10 +198,6 @@ export default async function TodayPage() {
   const watch = (watchRows ?? [])[0] as
     | { kind: string; minutes: number | null; kcal: number | null; avg_hr: number | null }
     | undefined;
-  const hasActivity =
-    !!watch ||
-    (health != null &&
-      (health.steps != null || health.active_kcal != null || health.sleep_minutes != null || health.resting_hr != null));
   const syncedAt = health?.updated_at
     ? new Date(health.updated_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz.tz })
     : null;
@@ -215,12 +206,11 @@ export default async function TodayPage() {
     healthSource === "apple_health" ? "Apple Watch" : healthSource === "health_connect" ? "Health Connect" : "Synced";
   // "Apple Watch · synced 9:30 AM" (or "Synced 9:30 AM" when the app is unknown).
   const syncLine = syncedAt ? (sourceLabel === "Synced" ? `Synced ${syncedAt}` : `${sourceLabel} · synced ${syncedAt}`) : null;
-  const stepPct = health?.steps != null ? Math.min(1, health.steps / stepTarget) : 0;
-  const RING = 2 * Math.PI * 31;
 
   const quickItems: QuickLogItem[] = (libRows ?? []).map((r) => ({
     id: r.id as string,
-    label: `${r.name as string}${r.serving ? ` ${r.serving as string}` : ""}`,
+    label: r.name as string,
+    serving: (r.serving as string | null) ?? null,
     kcal: r.kcal != null ? Number(r.kcal) : null,
   }));
 
@@ -229,15 +219,37 @@ export default async function TodayPage() {
   const greeting = hour < 12 ? "Morning" : hour < 18 ? "Afternoon" : "Evening";
   // The user's day (may still be yesterday at 1 AM) — see "My day ends".
   const dayInfo = dayEndInfo(tz);
-  const dateLine = `${new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", {
+  const dateLine = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
     day: "numeric",
     timeZone: "UTC",
-  })} · ${dayInfo.label}${tz.mode === "tap" ? "" : ` ${cityFromTz(tz.tz)}`}`;
+  });
   const endedAtLabel = dayInfo.endedPrevAt
     ? new Date(dayInfo.endedPrevAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz.tz })
     : null;
+
+  // The coach's one line: worked out from today's numbers and your own library.
+  // No AI, nothing guessed. The dish is only named when it fits what's left.
+  const proteinLeft = Math.round(proTarget - proteinNow);
+  const dish = (libRows ?? [])
+    .filter((r) => Number(r.protein_g) >= 15 && Number(r.protein_g) <= proteinLeft + 10 && r.kcal != null && Number(r.kcal) <= caloriesLeft)
+    .sort((a, b) => Number(b.protein_g) - Number(a.protein_g))[0];
+  const coachLine =
+    caloriesLeft < 0
+      ? `${fmt(-caloriesLeft)} kcal over today. One day doesn't undo a week.`
+      : proteinLeft <= 0
+        ? "Protein is done for today."
+        : `${proteinLeft}\u00a0g of protein to go.${dish ? ` ${dish.name as string} has ${Math.round(Number(dish.protein_g))}\u00a0g.` : ""}`;
+
+  // Small numbers under the coach's line. Only real ones: no Watch, no tile.
+  const small = [
+    health?.sleep_minutes != null ? { k: "Sleep", v: fmtSleep(health.sleep_minutes) } : null,
+    burned != null ? { k: "Burned", v: fmt(burned), sr: "kcal, from your Watch" } : null,
+    health?.resting_hr != null ? { k: "Resting HR", v: `${health.resting_hr}`, sr: "beats per minute" } : null,
+    status ? { k: "This week", v: `${status.doneCount} / ${status.plannedCount}`, sr: "sessions done" } : null,
+  ].filter(Boolean) as { k: string; v: string; sr?: string }[];
+  const nextTitle = next ? splitDayLabel(next.label, next.day_index) : null;
 
   // Group today's foods by meal for the list.
   const grouped = MEALS.map((m) => ({
@@ -248,24 +260,19 @@ export default async function TodayPage() {
   const groups = [...grouped, ...(ungrouped.length ? [{ meal: "other", items: ungrouped }] : [])];
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-5">
+    <main className="flex flex-col gap-4 px-[22px] pb-8 pt-3.5">
       {showTour ? <AutoTour /> : null}
-      <header className="flex items-start justify-between gap-3 px-1">
+      <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[13px] font-medium text-muted">{dateLine}</p>
-          <h1 className="mt-0.5 font-display text-[26px] font-bold tracking-[-0.01em] text-ink">
+          <p className="text-xs text-muted">
+            {dateLine}
+            {status ? ` · Week ${status.week}` : ""}
+          </p>
+          <h1 className="font-display text-xl font-bold tracking-[-0.02em] text-ink">
             {greeting}, {firstName}
           </h1>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {status ? (
-            <span className="mark mark-neutral">
-              Week {status.week}
-              {next ? ` · Day ${next.day_index}` : ""}
-            </span>
-          ) : null}
-          <NotifyBell items={inbox} />
-        </div>
+        <TopActionsView items={inbox} name={(profile?.display_name as string | null) ?? ""} />
       </header>
 
       {tz.mode !== "midnight" ? (
@@ -292,306 +299,246 @@ export default async function TodayPage() {
       ) : null}
       {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
 
-      {/* The one top band: calories left today */}
-      <section aria-label="Calories today" className="band">
-        <div className="band-edge px-[18px] pb-3.5 pt-[18px]">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-semibold text-band-label">
-              {caloriesLeft >= 0 ? "Calories left" : "Over target"}
-            </span>
-            {goalLabel ? (
-              <span className="text-[11px] font-semibold text-band-secondary">Goal · {goalLabel}</span>
-            ) : null}
+      {/* The one big number: calories left. Calories left stays target − eaten
+          (burn isn't eaten back). */}
+      <section aria-label="Today so far" className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            {/* Couldn't read today's food → say so, never a full target. */}
+            <p className="font-display text-hero font-bold tracking-[-0.03em] text-ink">{foodsError ? "—" : fmt(Math.abs(caloriesLeft))}</p>
+            <p className="text-base text-muted">{foodsError ? "couldn't load your food" : caloriesLeft >= 0 ? "calories left" : "calories over"}</p>
+            {goalLabel ? <p className="text-xs text-muted">Goal · {goalLabel}</p> : null}
           </div>
-          <p className="mt-1 flex items-baseline gap-1.5">
-            <span className="tnum font-display text-[58px] font-bold leading-none tracking-[-0.02em]">
-              {fmt(Math.abs(caloriesLeft))}
-            </span>
-            <span className="text-sm font-semibold text-band-secondary">kcal</span>
-          </p>
-          <div
-            className="mt-3 h-1.5 overflow-hidden rounded-full bg-band-track"
-            role="progressbar"
-            aria-label="Calories eaten of target"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={eatenPct}
-          >
-            <div className="h-full rounded-full bg-green-on-dark" style={{ width: `${eatenPct}%` }} />
-          </div>
+          <Ring
+            arcs={[
+              { pct: kcalEaten / calTarget, color: "green" },
+              { pct: proteinNow / proTarget, color: "amber" },
+              ...(health?.steps != null ? [{ pct: health.steps / stepTarget, color: "ember" as const }] : []),
+            ]}
+            label={`Eaten ${fmt(kcalEaten)} of ${fmt(calTarget)} kcal, protein ${fmt(proteinNow)} of ${proTarget} g${
+              health?.steps != null ? `, steps ${fmt(health.steps)} of ${fmt(stepTarget)}` : ""
+            }`}
+          />
         </div>
-        {/* Burned shows only when the Watch sent active calories today — never a
-            made-up number. Calories left stays target − eaten (burn isn't eaten back). */}
-        <dl className="grid grid-cols-3 border-t border-band-hairline">
-          <div className="px-[18px] py-2.5">
-            <dt className="text-[11px] text-band-label">Eaten</dt>
-            <dd className="tnum font-display text-[19px] font-bold">{fmt(kcalEaten)}</dd>
-          </div>
-          {burned != null ? (
-            <div className="border-l border-band-hairline px-3.5 py-2.5">
-              <dt className="flex items-center gap-1 text-[11px] text-band-label">
-                Burned
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} role="img" aria-label="from your Watch">
-                  <rect x="6" y="5" width="12" height="14" rx="3" />
-                  <path d="M9 5V2h6v3M9 19v3h6v-3" />
-                </svg>
+        <dl className="flex justify-between gap-2">
+          {[
+            { k: "Eaten", v: foodsError ? "—" : fmt(kcalEaten), of: fmt(calTarget), dot: "bg-green" },
+            { k: "Protein", v: foodsError ? "—" : fmt(proteinNow), of: `${proTarget} g`, dot: "bg-amber" },
+            ...(health?.steps != null ? [{ k: "Steps", v: fmt(health.steps), of: fmt(stepTarget), dot: "bg-ember" }] : []),
+          ].map((x) => (
+            <div key={x.k}>
+              <dt className="flex items-center gap-1.5 text-xs text-muted">
+                <span aria-hidden="true" className={`h-2 w-2 rounded-full ${x.dot}`} />
+                {x.k}
               </dt>
-              <dd className="tnum font-display text-[19px] font-bold text-ember-on-dark">{fmt(burned)}</dd>
+              <dd className="tnum whitespace-nowrap font-display text-base font-bold text-ink">
+                {x.v}
+                <span className="font-sans text-xs font-normal text-muted"> / {x.of}</span>
+              </dd>
             </div>
-          ) : null}
-          <div className="border-l border-band-hairline px-3.5 py-2.5">
-            <dt className="text-[11px] text-band-label">Protein</dt>
-            <dd className="tnum font-display text-[19px] font-bold">
-              {fmt(proteinNow)}
-              <span className="text-xs text-band-secondary"> / {proTarget} g</span>
-            </dd>
-          </div>
-          {burned == null ? (
-            <div className="border-l border-band-hairline px-3.5 py-2.5">
-              <dt className="text-[11px] text-band-label">Target</dt>
-              <dd className="tnum font-display text-[19px] font-bold">{fmt(calTarget)}</dd>
-            </div>
-          ) : null}
+          ))}
         </dl>
       </section>
 
-      {hasActivity ? (
-        <section aria-labelledby="activity-h" className="glass flex flex-col gap-2.5 px-4 py-3.5">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 id="activity-h" className="text-sm font-bold text-ink">
-              Activity
-            </h2>
-            {syncLine ? <span className="text-[11px] text-muted">{syncLine}</span> : null}
-          </div>
-          {health ? (
-            <div className={`grid items-center gap-3.5 ${health.steps != null ? "grid-cols-[auto_1fr]" : "grid-cols-1"}`}>
-              {health.steps != null ? (
-                <svg width="74" height="74" viewBox="0 0 74 74" role="img" aria-label={`Steps ${fmt(health.steps)} of ${fmt(stepTarget)}`}>
-                  <circle cx="37" cy="37" r="31" fill="none" stroke="var(--hairline)" strokeWidth="8" />
-                  <circle
-                    cx="37"
-                    cy="37"
-                    r="31"
-                    fill="none"
-                    stroke="var(--green)"
-                    strokeWidth="8"
-                    strokeLinecap="round"
-                    strokeDasharray={`${(stepPct * RING).toFixed(1)} ${RING.toFixed(1)}`}
-                    transform="rotate(-90 37 37)"
-                  />
-                </svg>
-              ) : null}
-              <dl className="grid grid-cols-2 gap-x-2.5 gap-y-2">
-                {health.steps != null ? (
-                  <div>
-                    <dt className="text-[11px] text-muted">Steps</dt>
-                    <dd className="tnum font-display text-[17px] font-bold text-ink">
-                      {fmt(health.steps)}
-                      <span className={`text-[11px] ${health.steps >= stepTarget ? "text-green" : "text-muted"}`}>
-                        {health.steps >= stepTarget ? " ✓ " : " / "}
-                        {stepTarget % 1000 === 0 ? `${stepTarget / 1000}k` : fmt(stepTarget)}
-                      </span>
-                    </dd>
-                  </div>
-                ) : null}
-                {health.active_kcal != null ? (
-                  <div>
-                    <dt className="text-[11px] text-muted">Active burn</dt>
-                    <dd className="tnum font-display text-[17px] font-bold text-ink">
-                      {fmt(health.active_kcal)}
-                      <span className="text-[11px] text-muted"> kcal</span>
-                    </dd>
-                  </div>
-                ) : null}
-                {health.sleep_minutes != null ? (
-                  <div>
-                    <dt className="text-[11px] text-muted">Sleep</dt>
-                    <dd className="tnum font-display text-[17px] font-bold text-ink">{fmtSleep(health.sleep_minutes)}</dd>
-                  </div>
-                ) : null}
-                {health.resting_hr != null ? (
-                  <div>
-                    <dt className="text-[11px] text-muted">Resting HR</dt>
-                    <dd className="tnum font-display text-[17px] font-bold text-ink">
-                      {health.resting_hr}
-                      <span className="text-[11px] text-muted"> bpm</span>
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-            </div>
-          ) : null}
-          {watch ? (
-            <Link
-              href="/workout/history"
-              className={`flex min-h-11 items-center gap-2.5 text-ink ${health ? "border-t border-hairline pt-2.5" : ""}`}
-            >
-              <span aria-hidden className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-control bg-green-soft text-green">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-                  <rect x="6" y="5" width="12" height="14" rx="3" />
-                  <path d="M9 5V2h6v3M9 19v3h6v-3" />
-                </svg>
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold">
-                  {watch.kind}
-                  {watch.minutes != null ? ` · ${watch.minutes} min` : ""}
-                </span>
-                <span className="tnum block text-[11px] text-muted">
-                  From your Watch
-                  {watch.kcal != null ? ` · ${fmt(Number(watch.kcal))} kcal` : ""}
-                  {watch.avg_hr != null ? ` · avg HR ${watch.avg_hr}` : ""}
-                </span>
-              </span>
-              <span className="mark mark-green shrink-0">In Train</span>
-            </Link>
-          ) : null}
-        </section>
-      ) : null}
-
-      {status && next ? (
-        <Link href="/workout" className="glass flex items-center justify-between gap-3 px-4 py-3.5 text-ink">
+      {status && next && nextTitle ? (
+        <section aria-label="Today's session" className="flex items-center justify-between gap-3 border-t border-hairline pt-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-muted">Today&apos;s session</p>
-            <p className="mt-0.5 font-display text-[19px] font-bold">
+            <p className="text-xs text-muted">
               Day {next.day_index}
-              {next.label ? ` · ${next.label}` : ""}
+              {exerciseCount > 0 ? ` · ${exerciseCount} exercise${exerciseCount === 1 ? "" : "s"}` : ""}
+              {atHomeToday ? " · at home" : ""}
             </p>
-            {exerciseCount > 0 ? (
-              <p className="mt-0.5 text-xs text-muted">
-                {exerciseCount} exercise{exerciseCount === 1 ? "" : "s"}
-                {atHomeToday ? " · at home" : ""}
-              </p>
-            ) : null}
+            <p className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
+              {[nextTitle.main, nextTitle.sub].filter(Boolean).join(" · ")}
+            </p>
           </div>
-          <span className="btn-primary btn-primary-green min-h-[38px] shrink-0 text-[13px]">Start</span>
-        </Link>
+          <Link href="/workout" aria-label="Start today's session" className={`${planMode === "ready" ? "btn-secondary" : "btn-primary"} shrink-0`}>
+            Start
+          </Link>
+        </section>
       ) : status && status.weekComplete ? (
-        <Link href="/workout" className="glass flex items-center justify-between gap-3 px-4 py-3.5 text-ink">
+        <section aria-label="This week's training" className="flex items-center justify-between gap-3 border-t border-hairline pt-4">
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-muted">Week {status.week}</p>
-            <p className="mt-0.5 font-display text-[19px] font-bold">
+            <p className="text-xs text-muted">Week {status.week}</p>
+            <p className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
               {status.weekEnded ? "New week starting" : "All sessions done"}
             </p>
           </div>
-          <span className="btn-primary btn-primary-green min-h-[38px] shrink-0 text-[13px]">
-            {status.weekEnded ? "Choose" : "Open"}
-          </span>
-        </Link>
+          <Link href="/workout" className="btn-primary shrink-0">
+            Open
+          </Link>
+        </section>
       ) : null}
 
-      <Link
-        href="/workout?add=activity"
-        className="flex min-h-[44px] items-center justify-center rounded-control border border-dashed border-muted text-[13px] font-bold text-ink"
-      >
-        + Add activity
-      </Link>
+      {foodsError ? null : (
+        <Link href="/chat" className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
+          <Orb />
+          <span className="min-w-0">{coachLine}</span>
+        </Link>
+      )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <section aria-labelledby="week-h" className="glass flex flex-col gap-2 px-4 py-3.5">
-          <h2 id="week-h" className="text-xs font-semibold text-muted">
-            This week
+      {small.length ? (
+        <dl className="flex flex-wrap justify-between gap-x-3 gap-y-3 border-t border-hairline pt-4">
+          {small.map((x) => (
+            <div key={x.k} className="flex flex-col-reverse">
+              <dt className="text-xs text-muted">{x.k}</dt>
+              <dd className="tnum whitespace-nowrap font-display text-lg font-bold text-ink">
+                {x.v}
+                {x.sr ? <span className="sr-only"> {x.sr}</span> : null}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+
+      <section aria-labelledby="meals-h" className="border-t border-hairline pt-2">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="meals-h" className="text-base font-semibold text-ink">
+            Meals
           </h2>
-          {status ? (
-            <>
-              <p className="tnum font-display text-[26px] font-bold leading-none text-ink">
-                {status.doneCount}
-                <span className="text-[15px] text-muted"> / {status.plannedCount}</span>
-              </p>
-              <ul
-                className="flex gap-[5px]"
-                aria-label={`${status.doneCount} of ${status.plannedCount} sessions done`}
-              >
-                {status.days.filter((d) => d.inWeek).map((d) => {
-                  const isNext = next?.id === d.id;
-                  const cls = d.done
-                    ? "bg-green"
-                    : d.skipped
-                      ? "bg-segment shadow-[inset_0_0_0_2px_var(--faint)]"
-                      : isNext
-                      ? "shadow-[inset_0_0_0_2px_var(--ember)]"
-                      : "bg-line";
-                  return <li key={d.id} aria-hidden className={`h-[13px] w-[13px] rounded ${cls}`} />;
-                })}
-              </ul>
-            </>
-          ) : (
-            <p className="text-[13px] text-muted">No program yet.</p>
-          )}
-          <p className="tnum text-[11px] text-muted">
-            Avg sleep{" "}
-            {avgSleepMin != null ? `${Math.floor(avgSleepMin / 60)}h ${String(avgSleepMin % 60).padStart(2, "0")}m` : "—"}
-          </p>
-        </section>
-
-        <section aria-labelledby="weight-h" className="glass flex flex-col gap-1.5 px-4 py-3.5">
-          <h2 id="weight-h" className="text-xs font-semibold text-muted">
-            {fromScale ? "Weight · smart scale" : "Weight"}
-          </h2>
-          {currentWeight != null ? (
-            <>
-              <p className="tnum font-display text-[26px] font-bold leading-none text-ink">
-                {showW(currentWeight)}
-                <span className="text-[13px] text-muted"> {unit}</span>
-              </p>
-              {sparkPoints.length >= 2 ? <WeightSparkline points={sparkPoints} height={28} /> : null}
-              {deltaFromPeak != null && deltaFromPeak < 0 ? (
-                <p className="tnum text-[11px] font-bold text-green">
-                  −{(unit === "lbs" ? kgToLbs(-deltaFromPeak) : -deltaFromPeak).toFixed(2)} from peak
-                </p>
-              ) : (
-                <p className="text-[11px] text-muted">The line matters, not single readings.</p>
-              )}
-            </>
-          ) : weightError ? (
-            <p className="text-[13px] text-muted">Couldn&apos;t load your weight right now.</p>
-          ) : (
-            <p className="text-[13px] text-muted">Tell your coach your weight to start the trend.</p>
-          )}
-        </section>
-      </div>
-
-      <QuickLog items={quickItems} />
-
-      {/* Today's meals */}
-      <section aria-labelledby="meals-h" className="flex flex-col gap-2">
-        <h2 id="meals-h" className="px-1 pt-1 text-sm font-bold text-ink">
-          Today&apos;s meals
-        </h2>
+          <Link href="/food" className="btn-text" aria-label="Add food">
+            + Add
+          </Link>
+        </div>
         {foodsError ? (
-          <p role="alert" className="glass p-4 text-sm font-medium text-muted">
+          <p role="alert" className="text-sm text-muted">
             Couldn&apos;t load today&apos;s meals. Try again in a moment.
           </p>
         ) : foods.length === 0 ? (
-          <p className="glass p-4 text-sm font-medium text-muted">
-            {quickItems.length
-              ? "Nothing logged yet. Tap a dish above, or tell your coach what you ate."
-              : "Nothing logged yet. Tell your coach what you ate."}
+          <p className="text-sm text-muted">
+            {quickItems.length ? "Nothing yet. Tap a dish below, or tell your coach what you ate." : "Nothing yet. Tell your coach what you ate."}
           </p>
         ) : (
-          <div className="glass px-3.5 py-0.5">
-            {groups.map((g, gi) => (
-              <div key={g.meal} className={`py-2.5 ${gi < groups.length - 1 ? "border-b border-hairline" : ""}`}>
-                <p className="text-[11px] font-bold capitalize text-muted">{g.meal}</p>
-                <ul className="mt-1 flex flex-col gap-1">
-                  {g.items.map((f) => (
-                    <li key={f.id as string} className="flex items-baseline justify-between gap-3">
-                      <span className="text-sm text-ink">
-                        {f.name as string}
-                        {f.serving ? <span className="text-muted">, {f.serving as string}</span> : null}
-                      </span>
-                      <span className="tnum shrink-0 text-[13px] text-muted">
-                        {f.kcal != null ? fmt(Number(f.kcal)) : "—"}
-                        {f.protein_g != null ? ` · P${Math.round(Number(f.protein_g))}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
+          <ul>
+            {groups.flatMap((g) =>
+              g.items.map((f) => (
+                <li key={f.id as string} className="flex items-baseline justify-between gap-3 border-t border-hairline py-2.5 first:border-t-0">
+                  <span className="min-w-0">
+                    <span className="block text-sm text-ink">
+                      {f.name as string}
+                      {f.serving ? <span className="text-muted">, {f.serving as string}</span> : null}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      <span className="capitalize">{g.meal}</span>
+                      {f.protein_g != null ? ` · ${Math.round(Number(f.protein_g))} g protein` : ""}
+                    </span>
+                  </span>
+                  <span className="tnum shrink-0 text-sm text-muted">{f.kcal != null ? `${fmt(Number(f.kcal))} kcal` : "—"}</span>
+                </li>
+              ))
+            )}
+          </ul>
         )}
       </section>
+
+      <QuickLog items={quickItems} />
+
+      <section aria-labelledby="week-h" className="flex flex-col gap-3 border-t border-hairline pt-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="week-h" className="text-base font-semibold text-ink">
+            This week
+          </h2>
+          {status ? (
+            <span className="tnum text-sm text-muted">
+              {status.doneCount} of {status.plannedCount} done
+            </span>
+          ) : null}
+        </div>
+        {status ? (
+          <ul className="flex gap-1.5" aria-hidden="true">
+            {status.days
+              .filter((d) => d.inWeek)
+              .map((d) => (
+                <li key={d.id} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+                  <span
+                    className={`h-[26px] w-full rounded-mark ${
+                      d.done
+                        ? "bg-green"
+                        : d.skipped
+                          ? "shadow-[inset_0_0_0_1.5px_var(--control-border)]"
+                          : next?.id === d.id
+                            ? "shadow-[inset_0_0_0_2px_var(--ember)]"
+                            : "bg-track"
+                    }`}
+                  />
+                  <span className={`text-2xs text-muted ${d.skipped ? "line-through" : ""}`}>{shortDayWord(d.label, d.type)}</span>
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No program yet.</p>
+        )}
+        {avgSleepMin != null ? (
+          <p className="tnum text-xs text-muted">
+            Average sleep {Math.floor(avgSleepMin / 60)}h {String(avgSleepMin % 60).padStart(2, "0")}m
+          </p>
+        ) : null}
+      </section>
+
+      <section aria-labelledby="weight-h" className="flex items-center justify-between gap-6 border-t border-hairline pt-4">
+        <div className="shrink-0">
+          <h2 id="weight-h" className="text-base font-semibold text-ink">
+            Weight
+          </h2>
+          {currentWeight != null ? (
+            <>
+              <p className="tnum font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+                {showW(currentWeight)}
+                <span className="font-sans text-xs font-normal text-muted"> {unit}</span>
+              </p>
+              {deltaFromPeak != null && deltaFromPeak < 0 ? (
+                <p className="tnum text-xs font-semibold text-green">
+                  −{(unit === "lbs" ? kgToLbs(-deltaFromPeak) : -deltaFromPeak).toFixed(2)} from peak
+                </p>
+              ) : null}
+              {fromScale ? <p className="text-xs text-muted">From your scale</p> : null}
+            </>
+          ) : null}
+        </div>
+        {currentWeight != null ? (
+          sparkPoints.length >= 2 ? (
+            <div className="min-w-0 flex-1">
+              <WeightSparkline points={sparkPoints} height={44} />
+            </div>
+          ) : null
+        ) : (
+          <p className="min-w-0 text-sm text-muted">
+            {weightError ? "Couldn't load your weight right now." : "Tell your coach your weight to start the trend."}
+          </p>
+        )}
+      </section>
+
+      {watch || syncLine ? (
+        <section aria-labelledby="watch-h" className="border-t border-hairline pt-2">
+          <Link href="/workout/history" className="flex min-h-[48px] items-center justify-between gap-3">
+            <span className="min-w-0">
+              <span id="watch-h" className="block text-base font-semibold text-ink">
+                From your watch
+              </span>
+              {watch ? (
+                <span className="tnum block text-sm text-ink">
+                  {[
+                    watch.kind,
+                    watch.minutes != null ? `${watch.minutes} min` : null,
+                    watch.kcal != null ? `${fmt(Number(watch.kcal))} kcal` : null,
+                    watch.avg_hr != null ? `avg HR ${watch.avg_hr}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              ) : null}
+              {syncLine ? <span className="block text-xs text-muted">{syncLine}</span> : null}
+            </span>
+            <span className="text-muted">
+              <Chevron />
+            </span>
+          </Link>
+        </section>
+      ) : null}
+
+      <Link href="/workout?add=activity" className="btn-secondary w-full">
+        + Add activity
+      </Link>
     </main>
   );
 }

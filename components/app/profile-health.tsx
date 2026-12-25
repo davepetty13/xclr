@@ -21,8 +21,8 @@ export type HealthItem = {
 const COPY =
   "Used only to adjust your training and food. Xclr never diagnoses. You can also just tell your coach in chat.";
 
-const btnPrimary = "btn-primary btn-primary-green px-5 text-sm";
-const btnQuiet = "btn-secondary px-4 text-sm";
+const btnPrimary = "btn-primary";
+const btnQuiet = "btn-secondary";
 
 function ConditionEditor({
   initial,
@@ -40,7 +40,7 @@ function ConditionEditor({
   const [condition, setCondition] = useState(initial.condition);
   const [notes, setNotes] = useState(initial.notes);
   return (
-    <div className="space-y-3 rounded-2xl bg-field p-4">
+    <div className="space-y-3 rounded-control bg-field p-4">
       <label className="block">
         <FieldTitle>Condition, injury or medication</FieldTitle>
         <input
@@ -102,7 +102,7 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
 
   if (!consentOn) {
     return (
-      <ProfileSection title="Health" id="profile-health" accent="violet">
+      <ProfileSection title="Health" id="profile-health">
         <p className="text-sm font-medium text-ink">
           Want Xclr to work around an injury, a condition or a medication? Turn on health notes and add them here,
           or just mention them to your coach in chat.
@@ -124,7 +124,7 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
     <ProfileSection
       title="Health"
       id="profile-health"
-      accent="violet"
+     
       badge={<span className="mark mark-green">Consent on</span>}
     >
       {items.length === 0 ? (
@@ -147,7 +147,7 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
                 <div className="min-w-0">
                   <p className="text-sm text-ink">{c.condition}</p>
                   {c.notes ? <p className="mt-0.5 text-xs text-muted">{c.notes}</p> : null}
-                  <p className="mt-0.5 text-[11px] text-muted">{c.sourceLine}</p>
+                  <p className="mt-0.5 text-xs text-muted">{c.sourceLine}</p>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <button
@@ -187,7 +187,7 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
       ) : (
         <button
           type="button"
-          className="min-h-[44px] w-full text-left text-[13px] font-bold text-green"
+          className="min-h-[44px] w-full text-left text-sm font-bold text-green"
           onClick={() => {
             setError(null);
             setEditing("new");
@@ -199,10 +199,10 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
 
       {errorLine}
 
-      <p className="text-[11px] leading-[1.4] text-muted">{COPY}</p>
+      <p className="text-xs leading-[1.4] text-muted">{COPY}</p>
 
       {askOff ? (
-        <div className="space-y-3 rounded-2xl bg-field p-4" role="group" aria-label="Turn health consent off">
+        <div className="space-y-3 rounded-control bg-field p-4" role="group" aria-label="Turn health consent off">
           <p className="text-sm font-semibold text-ink">
             Turn health notes off. Also delete the notes you saved?
           </p>
@@ -231,7 +231,7 @@ export function ProfileHealth({ consentOn, items }: { consentOn: boolean; items:
       ) : (
         <button
           type="button"
-          className="btn-secondary w-full text-[13px]"
+          className="btn-secondary w-full text-sm"
           onClick={() => {
             setError(null);
             setEditing(null);

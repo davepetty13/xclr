@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Chevron, RowText } from "@/components/app/ui";
 import { startNewWeek, generateWeeklyReview } from "./actions";
 
 type Started = { week: number; hasProposal: boolean; reviewFrom: string };
@@ -61,7 +62,7 @@ export function NewWeek({
   const errorBox = error ? (
     <p
       role="alert"
-      className="pop !rounded-tile px-4 py-3 text-sm font-medium text-ink shadow-[inset_3px_0_0_var(--ember),var(--shadow-pop)]"
+      className="text-sm font-semibold text-ember-text"
     >
       {error}
     </p>
@@ -72,13 +73,13 @@ export function NewWeek({
       <section
         aria-label="New week"
         aria-live="polite"
-        className="glass flex flex-col gap-2 px-4 py-3.5"
+        className="panel my-2 flex flex-col gap-3 p-4"
       >
         <p className="text-sm font-bold text-ink">Week {started.week} started.</p>
         {started.hasProposal ? (
           <Link
             href="/workout/review"
-            className="btn-primary btn-primary-green mt-1 w-full py-2 text-center text-sm"
+            className="btn-primary mt-1 w-full py-2 text-center text-sm"
           >
             Your coach has changes for week {started.week} — decide each one
           </Link>
@@ -91,7 +92,7 @@ export function NewWeek({
               type="button"
               disabled={busy != null}
               onClick={() => void review(started.reviewFrom)}
-              className="btn-primary btn-primary-green mt-1 w-full text-sm"
+              className="btn-primary mt-1 w-full text-sm"
             >
               {busy === "review" ? "Reviewing your week…" : "Get my coach's review"}
             </button>
@@ -104,13 +105,11 @@ export function NewWeek({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-expanded={false}
-        className="btn-secondary self-start px-4 text-[13px]"
-      >
-        Start a new week…
+      <button type="button" onClick={() => setOpen(true)} aria-expanded={false} className="row">
+        <RowText title="Start a new week" />
+        <span className="text-muted">
+          <Chevron />
+        </span>
       </button>
     );
   }
@@ -118,7 +117,7 @@ export function NewWeek({
   return (
     <section
       aria-label={weekComplete ? "Start the next week" : "Start a new week early"}
-      className="glass flex flex-col gap-2 px-4 py-3.5"
+      className="panel my-2 flex flex-col gap-3 p-4"
     >
       <p className="text-sm font-bold text-ink">
         {weekEnded
@@ -137,7 +136,7 @@ export function NewWeek({
           type="button"
           disabled={busy != null}
           onClick={() => void start("repeat")}
-          className="btn-secondary px-3 text-[13px] font-bold"
+          className="btn-secondary px-3 text-sm font-bold"
         >
           {busy === "repeat" ? "Starting…" : `Repeat week ${week}`}
         </button>
@@ -145,7 +144,7 @@ export function NewWeek({
           type="button"
           disabled={busy != null}
           onClick={() => void start("fresh")}
-          className="btn-primary px-3 text-[13px]"
+          className="btn-primary px-3 text-sm"
         >
           {busy === "fresh" ? "Starting…" : `Fresh week ${week + 1}`}
         </button>

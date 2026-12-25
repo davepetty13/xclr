@@ -11,6 +11,9 @@ import { NewWeek } from "./new-week";
 import { EditDay } from "./edit-day";
 import { AtHome } from "./at-home";
 import { AddActivity } from "./add-activity";
+import { shortDayWord, splitDayLabel } from "@/lib/day-name";
+import { toRestPrefs } from "@/lib/look";
+import { GroupTitle } from "@/components/app/ui";
 import { getCurrentUser } from "@/lib/session";
 import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
@@ -35,8 +38,8 @@ export default async function WorkoutTodayPage({
   const status = await getWeekStatus(supabase, user.id, tz);
   if (!status)
     return (
-      <div className="space-y-3">
-        <p className="glass p-4 text-sm font-medium text-muted">
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted">
           No active program yet.
         </p>
         <AddActivity today={todayLocal(tz)} startOpen={searchParams.add === "activity"} />
@@ -46,7 +49,7 @@ export default async function WorkoutTodayPage({
   const dayList = status.days;
   if (!dayList.length)
     return (
-      <p className="glass p-4 text-sm font-medium text-muted">
+      <p className="text-sm text-muted">
         Your program has no days.
       </p>
     );
@@ -58,29 +61,10 @@ export default async function WorkoutTodayPage({
       : (status.nextDay ?? dayList[0]).id;
   const day = dayList.find((d) => d.id === selectedId) ?? dayList[0];
 
-  // Average RPE across this week's logged sets.
-  const { data: weekSessions } = await supabase
-    .from("workout_sessions")
-    .select("id")
-    .eq("user_id", user.id)
-    .gte("performed_at", status.weekStartISO);
-  let avgRpe: number | null = null;
-  const weekSessionIds = (weekSessions ?? []).map((w) => w.id as string);
-  if (weekSessionIds.length) {
-    const { data: rpeRows } = await supabase
-      .from("set_logs")
-      .select("actual_rpe")
-      .eq("user_id", user.id)
-      .in("session_id", weekSessionIds)
-      .not("actual_rpe", "is", null);
-    const vals = (rpeRows ?? []).map((r) => Number(r.actual_rpe)).filter((n) => Number.isFinite(n) && n > 0);
-    if (vals.length) avgRpe = Math.round((vals.reduce((x, y) => x + y, 0) / vals.length) * 10) / 10;
-  }
-
   // This week's list for the day ("This week only" edits win over the plan),
   // plus At home today + home equipment.
   const today = todayLocal(tz);
-  const [dayPlan, { data: homeRow }, { data: profileRow }, planState, nb] = await Promise.all([
+  const [dayPlan, { data: homeRow }, { data: profileRow }, planState, nb, { data: restRow }] = await Promise.all([
     getDayPlan(supabase, user.id, status.program.id, day.id, status.weekStartedOn),
     supabase
       .from("at_home_days")
@@ -91,7 +75,10 @@ export default async function WorkoutTodayPage({
     supabase.from("profiles").select("home_equipment, equipment, health_data_consent_at").eq("id", user.id).maybeSingle(),
     getPlanState(supabase, user.id, status.program.id, status.weekStartedOn),
     loadNotebook(supabase, user.id, today),
+    // Own query: before migration 017 it just comes back empty (defaults).
+    supabase.from("profiles").select("rest_auto, rest_seconds").eq("id", user.id).maybeSingle(),
   ]);
+  const lastTimes = await loadLastTimes(supabase, user.id, dayPlan.items);
   // Coach notebook: "How does it feel?" when an injury's date came, or an
   // old note that sounds like an injury and isn't saved yet.
   const injuryCheck = dueInjuryCheck(nb);
@@ -130,6 +117,7 @@ export default async function WorkoutTodayPage({
       target_rpe_low: it.target_rpe_low,
       target_rpe_high: it.target_rpe_high,
       coach_note: it.coach_note,
+      lastTime: lastTimes.get(it.exercise_id) ?? null,
       subline: it.activity
         ? "Extra activity"
         : it.swapped_from
@@ -159,6 +147,7 @@ export default async function WorkoutTodayPage({
       suggested_load_value: h.load_value,
       suggested_load_type: h.load_type,
       coach_note: null, // the gym exercise's note doesn't apply
+      lastTime: null,
       homeFor: it.name,
       homeTip: h.tip,
       subline: null,
@@ -166,159 +155,183 @@ export default async function WorkoutTodayPage({
   });
   const dayName = `Day ${day.day_index}${day.label ? ` · ${day.label}` : ""}`;
 
-  const nextLabel = status.nextDay
-    ? `Day ${status.nextDay.day_index}`
+  const title = splitDayLabel(day.label, day.day_index);
+  const isRest = day.type === "rest" || exercises.length === 0;
+  const canEdit = day.type !== "rest" || dayPlan.weekEdit;
+  const canSkip = day.type !== "rest" && day.inWeek && !day.done && !status.weekEnded;
+  const weekLine = [
+    `Week ${status.week}`,
+    `${status.doneCount} of ${status.plannedCount} done`,
+    status.skippedCount ? `${status.skippedCount} skipped` : null,
+    status.nextDay ? `next is Day ${status.nextDay.day_index}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const weekNote = status.weekEnded
+    ? `Week ${status.week} ended on ${prettyDate(status.weekEndsOn)}.`
     : status.weekComplete
-      ? "Done"
-      : "—";
+      ? "Every training day is done. Nice week."
+      : status.shortWeek
+        ? `Short week: ${status.plannedCount} training days fit before Sunday, so some days sit this one out.`
+        : !status.nextDay
+          ? "No training days in this program."
+          : null;
 
   return (
-    <div className="space-y-3">
-      {planMode ? (
-        <WeekPlanCard
-          mode={planMode}
-          week={status.weekEnded || planState.pending?.nextWeek ? status.week + 1 : status.week}
-          plan={planState.pending}
-          failed={planState.failed}
-          big
+    <div className="flex flex-col gap-4">
+      {/* Only what needs you, above the day. */}
+      <div data-train-chrome className="flex flex-col gap-4">
+        {planMode ? (
+          <WeekPlanCard
+            mode={planMode}
+            week={status.weekEnded || planState.pending?.nextWeek ? status.week + 1 : status.week}
+            plan={planState.pending}
+            failed={planState.failed}
+            big
+          />
+        ) : null}
+        {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
+        {noteSuggestion ? <InjuryNoteSuggestion suggestion={noteSuggestion} today={today} hasConsent={nb.consent} /> : null}
+        <UnsavedDrafts
+          userId={user.id}
+          currentDayId={day.id}
+          days={dayList.map((d) => ({ id: d.id, name: `Day ${d.day_index}${d.label ? ` · ${d.label}` : ""}` }))}
         />
-      ) : null}
-      {injuryCheck ? <InjuryCheckCard inj={{ id: injuryCheck.id, title: injuryCheck.title, until: injuryCheck.until }} /> : null}
-      {noteSuggestion ? <InjuryNoteSuggestion suggestion={noteSuggestion} today={today} hasConsent={nb.consent} /> : null}
-      <CoachNotebookRow
-        week={status.week}
-        canAsk={!planMode && (status.week > 1 || today >= status.weekEndsOn)}
-        saved={savedCount}
-        lastDay={today >= status.weekEndsOn}
-        thisRange={dateRange(status.weekStartedOn, status.weekEndsOn)}
-        nextRange={dateRange(addDays(status.weekEndsOn, 1), addDays(status.weekEndsOn, 7))}
-        doneCount={status.doneCount}
-      />
-      {/* Week status — the one top band on this screen */}
-      <section aria-label="This week" className="band grid grid-cols-3">
-        <div className="band-edge px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Week {status.week}</p>
-          <p className="tnum font-display text-[19px] font-bold">
-            {status.doneCount}
-            <span className="text-xs font-normal text-band-secondary">
-              {" "}
-              / {status.plannedCount} done
-              {status.skippedCount ? ` · ${status.skippedCount} skipped` : ""}
-            </span>
-          </p>
-        </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Next</p>
-          <p className="tnum font-display text-[19px] font-bold">{nextLabel}</p>
-        </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Avg RPE</p>
-          <p className="tnum font-display text-[19px] font-bold">{avgRpe ?? "—"}</p>
-        </div>
-      </section>
-      {status.weekEnded ? (
-        <p className="px-1 text-sm font-medium text-muted">
-          Week {status.week} ended on {prettyDate(status.weekEndsOn)}.
-        </p>
-      ) : status.weekComplete ? (
-        <p className="px-1 text-sm font-medium text-muted">
-          Every training day is done. Nice week.
-        </p>
-      ) : status.shortWeek ? (
-        <p className="px-1 text-sm font-medium text-muted">
-          Short week: {status.plannedCount} training days fit before Sunday, so some days sit this one out.
-        </p>
-      ) : !status.nextDay ? (
-        <p className="px-1 text-sm font-medium text-muted">
-          No training days in this program.
-        </p>
-      ) : null}
-
-      {/* Ending a week early (Repeat / Fresh) — a week that ended starts by itself, with a coach plan. */}
-      {!status.weekEnded ? <NewWeek week={status.week} weekComplete={status.weekComplete} /> : null}
-
-      <UnsavedDrafts
-        userId={user.id}
-        currentDayId={day.id}
-        days={dayList.map((d) => ({ id: d.id, name: `Day ${d.day_index}${d.label ? ` · ${d.label}` : ""}` }))}
-      />
-
-      {/* Day selector: compact dropdown + status beside it */}
-      <DayPicker
-        selectedId={day.id}
-        days={dayList.map((d) => ({
-          id: d.id,
-          name: `Day ${d.day_index}${d.label ? ` · ${d.label}` : ""}`,
-          status: d.done
-            ? "done"
-            : d.skipped
-              ? "skipped"
-              : d.type === "rest"
-                ? "rest"
-                : !d.inWeek
-                  ? "off"
-                  : null,
-        }))}
-        aside={
-          day.type !== "rest" || dayPlan.weekEdit ? (
-            <EditDay
-              dayId={day.id}
-              dayName={dayName}
-              items={dayPlan.items}
-              weekEdit={dayPlan.weekEdit}
-              weekEnded={status.weekEnded}
-            />
-          ) : null
-        }
-      />
-
-      {day.type !== "rest" && dayPlan.items.some((it) => !it.activity) ? (
-        <AtHome
-          on={atHome}
-          equipment={equipment}
-          equipmentSet={equipmentSet}
-          swappedCount={swappedCount}
-          dayName={dayName}
-          items={dayPlan.items}
+        <DayPicker
+          selectedId={day.id}
+          days={dayList.map((d) => ({
+            id: d.id,
+            index: d.day_index,
+            word: shortDayWord(d.label, d.type),
+            name: `Day ${d.day_index}${d.label ? ` · ${d.label}` : ""}`,
+            status: d.done ? "done" : d.skipped ? "skipped" : d.type === "rest" ? "rest" : !d.inWeek ? "off" : null,
+          }))}
         />
-      ) : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <h2 className="px-1 font-display text-lg font-bold tracking-[-0.01em] text-ink">
-          {dayName}
-          {dayPlan.weekEdit ? <span className="mark mark-amber ml-2 align-middle font-sans">Changed this week</span> : null}
-        </h2>
-        <AddActivity today={today} startOpen={searchParams.add === "activity"} />
+        {weekNote ? <p className="text-sm text-muted">{weekNote}</p> : null}
+        {dayPlan.weekEdit || atHome || day.done ? (
+          <div className="-mb-2 flex flex-wrap gap-1.5">
+            {day.done ? <span className="mark mark-green">Done this week</span> : null}
+            {dayPlan.weekEdit ? <span className="mark mark-amber">Changed this week</span> : null}
+            {atHome && !isRest ? <span className="mark mark-green">At home today</span> : null}
+          </div>
+        ) : null}
       </div>
 
-      {day.type !== "rest" && day.inWeek && !day.done && !status.weekEnded ? (
-        <SkipDay
-          dayId={day.id}
-          dayName={`Day ${day.day_index}`}
-          skipId={day.skipId}
-          skipNote={day.skipNote}
-          today={today}
-          hasConsent={profileRow?.health_data_consent_at != null}
-        />
-      ) : null}
-
-      {day.type === "rest" || exercises.length === 0 ? (
-        <p className="glass p-4 text-sm font-medium text-muted">
-          {day.type === "rest" && dayPlan.weekEdit
-            ? "Rest this week — your coach paused this day. Recover well."
-            : day.type === "rest"
-            ? "Rest day — recover well. This counts too."
-            : "No exercises prescribed for this day."}
-        </p>
+      {isRest ? (
+        <div>
+          <h2 className="font-display text-3xl font-bold tracking-[-0.02em] text-ink">{title.main}</h2>
+          <p className="mt-2 text-base text-muted">
+            {day.type === "rest" && dayPlan.weekEdit
+              ? "Rest this week. Your coach paused this day, so recover well."
+              : day.type === "rest"
+                ? "Rest day. Recover well, this counts too."
+                : "No exercises prescribed for this day."}
+          </p>
+        </div>
       ) : (
         <LogSession
+          key={day.id}
           userId={user.id}
           dayId={day.id}
+          dayTitle={title.main}
+          daySub={title.sub}
           type={day.type}
           exercises={exercises}
+          week={{ done: status.doneCount, planned: status.plannedCount }}
+          rest={toRestPrefs(restRow)}
           home={atHome}
+          isDone={day.done}
         />
       )}
+
+      <div data-train-chrome>
+        <section aria-labelledby="this-day-h">
+          <GroupTitle id="this-day-h">This day</GroupTitle>
+          <div className="rows">
+            {day.type !== "rest" && dayPlan.items.some((it) => !it.activity) ? (
+              <AtHome
+                on={atHome}
+                equipment={equipment}
+                equipmentSet={equipmentSet}
+                swappedCount={swappedCount}
+                dayName={dayName}
+                items={dayPlan.items}
+              />
+            ) : null}
+            {canEdit ? (
+              <EditDay dayId={day.id} dayName={dayName} items={dayPlan.items} weekEdit={dayPlan.weekEdit} weekEnded={status.weekEnded} />
+            ) : null}
+            {canSkip ? (
+              <SkipDay
+                dayId={day.id}
+                dayName={`Day ${day.day_index}`}
+                skipId={day.skipId}
+                skipNote={day.skipNote}
+                today={today}
+                hasConsent={profileRow?.health_data_consent_at != null}
+              />
+            ) : null}
+            <AddActivity today={today} startOpen={searchParams.add === "activity"} />
+          </div>
+        </section>
+        <section aria-labelledby="this-week-h">
+          <GroupTitle id="this-week-h">This week</GroupTitle>
+          <p className="tnum pb-1 text-sm text-ink">{weekLine}</p>
+          <CoachNotebookRow
+            week={status.week}
+            canAsk={!planMode && (status.week > 1 || today >= status.weekEndsOn)}
+            saved={savedCount}
+            lastDay={today >= status.weekEndsOn}
+            thisRange={dateRange(status.weekStartedOn, status.weekEndsOn)}
+            nextRange={dateRange(addDays(status.weekEndsOn, 1), addDays(status.weekEndsOn, 7))}
+            doneCount={status.doneCount}
+          />
+          {/* Ending a week early (Repeat / Fresh): a week that ended starts by itself, with a coach plan. */}
+          {!status.weekEnded ? <NewWeek week={status.week} weekComplete={status.weekComplete} /> : null}
+        </section>
+      </div>
     </div>
   );
+}
+
+// "30 kg × 9, 9, 8, 8" per exercise, from the last gym session that had it. Only
+// logged numbers; an exercise never done simply has no line.
+async function loadLastTimes(supabase: ReturnType<typeof createClient>, userId: string, items: { exercise_id: string; rep_scheme: string | null }[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = items.map((it) => it.exercise_id).filter(Boolean);
+  // Holds are logged in seconds, not reps.
+  const holds = new Set(items.filter((it) => /\d\s*(s|secs?|seconds?)\b/i.test(it.rep_scheme ?? "")).map((it) => it.exercise_id));
+  if (!ids.length) return out;
+  const { data: rows } = await supabase
+    .from("set_logs")
+    .select("exercise_id, session_id, set_index, actual_load_value, actual_load_type, actual_reps, created_at")
+    .eq("user_id", userId)
+    .in("exercise_id", Array.from(new Set(ids)))
+    .order("created_at", { ascending: false })
+    .limit(400);
+  // Home sessions use lighter loads on purpose, so they aren't "last time" here.
+  const sessionIds = Array.from(new Set((rows ?? []).map((r) => r.session_id as string)));
+  const { data: homeRows } = sessionIds.length
+    ? await supabase.from("workout_sessions").select("id").eq("user_id", userId).eq("at_home", true).in("id", sessionIds)
+    : { data: [] };
+  const home = new Set((homeRows ?? []).map((r) => r.id as string));
+  const latest = new Map<string, string>(); // exercise → its newest gym session
+  for (const r of (rows ?? []).filter((x) => !home.has(x.session_id as string))) if (!latest.has(r.exercise_id as string)) latest.set(r.exercise_id as string, r.session_id as string);
+  latest.forEach((sessionId, exId) => {
+    const sets = (rows ?? [])
+      .filter((r) => r.exercise_id === exId && r.session_id === sessionId)
+      .sort((a, b) => Number(a.set_index) - Number(b.set_index));
+    const type = (sets[0]?.actual_load_type as string | null) ?? null;
+    const unit = type === "per_side_kg" ? "kg/side" : type === "assist_kg" ? "kg assist" : type === "time_min" ? "min" : type === "bodyweight" ? "kg added" : "kg";
+    const loads = Array.from(new Set(sets.map((x) => (x.actual_load_value != null ? Number(x.actual_load_value) : null))));
+    const reps = sets.map((x) => x.actual_reps).filter((x) => x != null);
+    const line =
+      loads.length === 1
+        ? [loads[0] != null ? `${loads[0]} ${unit}` : "", reps.length ? `${reps.join(", ")}${holds.has(exId) ? " s" : loads[0] == null ? " reps" : ""}` : ""].filter(Boolean).join(" × ")
+        : sets
+            .map((x) => [x.actual_load_value != null ? Number(x.actual_load_value) : "", x.actual_reps ?? ""].filter((v) => v !== "").join("×"))
+            .join(", ") + ` ${unit}`;
+    if (line.trim()) out.set(exId, line);
+  });
+  return out;
 }

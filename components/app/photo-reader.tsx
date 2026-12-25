@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { SubPage } from "@/components/app/sub-page";
 import { createClient } from "@/lib/supabase/client";
 import {
   deletePhoto,
@@ -278,17 +279,7 @@ export function PhotoReader({
         : "Log it";
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-3.5">
-      <Link
-        href="/chat"
-        className="inline-flex min-h-[44px] items-center self-start px-1 text-[13px] font-semibold text-muted"
-      >
-        ← Coach
-      </Link>
-      <h1 className="-mt-2 px-1 font-display text-[22px] font-bold tracking-[-0.02em] text-ink">
-        Read a photo
-      </h1>
-
+    <SubPage title="Read a photo" back="/chat">
       <div
         role="tablist"
         aria-label="What's in the photo"
@@ -310,9 +301,9 @@ export function PhotoReader({
       </div>
 
       {healthBlocked ? (
-        <p className="glass p-4 text-sm text-ink">
+        <p className="text-sm text-ink">
           Health paper photos (lab results, prescriptions) need health consent on.{" "}
-          <Link href="/profile" className="font-medium text-green underline">
+          <Link href="/profile/health" className="font-medium text-green underline">
             Turn it on in your profile
           </Link>
           .
@@ -320,7 +311,7 @@ export function PhotoReader({
       ) : (
         <div className={`grid grid-cols-2 gap-2.5 ${busy ? "pointer-events-none opacity-60" : ""}`}>
           {/* Camera: opens the camera straight away on phones. */}
-          <label className="glass flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-1 !rounded-band px-3 py-3.5 text-center text-sm font-bold text-ink">
+          <label className="flex min-h-[88px] cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-green flex-col items-center justify-center gap-1.5 rounded-tile border border-control-border px-3 py-3.5 text-center text-sm font-semibold text-ink">
             <svg
               width="22"
               height="22"
@@ -348,7 +339,7 @@ export function PhotoReader({
             />
           </label>
           {/* Library: no `capture`, so phones offer Photo Library / Files. */}
-          <label className="glass flex min-h-[56px] cursor-pointer flex-col items-center justify-center gap-1 !rounded-band px-3 py-3.5 text-center text-sm font-bold text-ink">
+          <label className="flex min-h-[88px] cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-green flex-col items-center justify-center gap-1.5 rounded-tile border border-control-border px-3 py-3.5 text-center text-sm font-semibold text-ink">
             <svg
               width="22"
               height="22"
@@ -378,7 +369,7 @@ export function PhotoReader({
       )}
 
       {status ? (
-        <p role="status" className="px-1 text-sm text-muted">
+        <p role="status" className="text-sm text-muted">
           {status}
         </p>
       ) : null}
@@ -387,14 +378,14 @@ export function PhotoReader({
         <p
           role="alert"
           className={`pop px-4 py-3 text-sm font-medium text-ink ${
-            error.soft ? "" : "shadow-[inset_3px_0_0_var(--ember),var(--shadow-pop)]"
-          }`}
+ error.soft ? "" : ""
+ }`}
         >
           {error.text}
           {error.consent ? (
             <>
               {" "}
-              <Link href="/profile" className="text-green underline">
+              <Link href="/profile/health" className="text-green underline">
                 Open profile
               </Link>
             </>
@@ -409,7 +400,7 @@ export function PhotoReader({
           <img
             src={preview}
             alt="Your photo"
-            className="max-h-72 w-full rounded-band object-cover"
+            className="max-h-72 w-full rounded-tile object-cover"
           />
           <figcaption className="mark absolute bottom-2.5 left-3 bg-card text-ink">Your photo</figcaption>
         </figure>
@@ -417,7 +408,7 @@ export function PhotoReader({
 
       {photo ? (
         <>
-          <div className="flex items-center gap-2 rounded-[14px] bg-card py-1 pl-3 pr-1 shadow-[inset_3px_0_0_var(--ember)]">
+          <div className="flex items-center gap-2 rounded-control bg-card py-1 pl-3 pr-1">
             <svg
               width="16"
               height="16"
@@ -509,7 +500,7 @@ export function PhotoReader({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                        <div className="flex items-baseline justify-between gap-3 text-xs">
                           <span className="text-ink">
                             {f.name}
                             {f.serving ? `, ${f.serving}` : ""}
@@ -524,12 +515,12 @@ export function PhotoReader({
                   ))}
                 </ul>
                 <div className="mt-1 flex items-center justify-between gap-3 border-t border-hairline pt-2">
-                  <label className="flex items-center gap-2 text-[13px] text-ink">
+                  <label className="flex items-center gap-2 text-xs text-ink">
                     Meal
                     <select
                       value={meal}
                       onChange={(e) => setMeal(e.target.value)}
-                      className="field !px-2 text-[13px] font-bold capitalize"
+                      className="field !px-2 text-sm font-bold capitalize"
                     >
                       {MEALS.map((m) => (
                         <option key={m} value={m}>
@@ -658,7 +649,7 @@ export function PhotoReader({
             ) : null}
 
             {done ? (
-              <p role="status" className="mt-3 rounded-[14px] bg-green-soft px-3 py-2 text-sm font-medium text-ink">
+              <p role="status" className="mt-3 rounded-control bg-green-soft px-3 py-2 text-sm font-medium text-ink">
                 {done}{" "}
                 {photo.read.kind === "food" ? (
                   <Link href="/food" className="text-green underline">
@@ -672,7 +663,7 @@ export function PhotoReader({
                   type="button"
                   onClick={confirm}
                   disabled={busy}
-                  className="btn-primary btn-primary-green text-[13px]"
+                  className="btn-primary text-sm"
                 >
                   {busy ? "Saving…" : confirmLabel}
                 </button>
@@ -681,7 +672,7 @@ export function PhotoReader({
                   onClick={() => setEditing((v) => !v)}
                   disabled={busy}
                   aria-pressed={editing}
-                  className="btn-secondary text-[13px]"
+                  className="btn-secondary text-sm"
                 >
                   {editing ? "Done fixing" : "Fix amounts"}
                 </button>
@@ -691,12 +682,12 @@ export function PhotoReader({
         </>
       ) : null}
 
-      <p className="px-1 text-[11px] leading-[1.4] text-muted">
+      <p className="text-xs leading-[1.4] text-muted">
         Health paper photos (lab results, prescriptions) need health consent on. Xclr notes the
         values for your training. It never diagnoses.
       </p>
 
       <PhotoRecent photos={recent} />
-    </main>
+    </SubPage>
   );
 }

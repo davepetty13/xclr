@@ -10,14 +10,13 @@ const SUB = [
   { href: "/workout/history", label: "History" },
 ] as const;
 
-// Plain-word tabs (Glass · Sora): active = ink 700 + underline + ember dot,
-// styled by the `tab` class off aria-current.
+// Plain-word tabs; the current one is bold and underlined (`tab` class).
 export function WorkoutNav({ pendingReviews = 0 }: { pendingReviews?: number }) {
   const path = usePathname();
   return (
     <nav
       aria-label="Training views"
-      className="flex gap-[22px] border-b border-hairline px-1"
+      className="flex justify-between border-b border-hairline"
     >
       {SUB.map((s) => {
         const active =

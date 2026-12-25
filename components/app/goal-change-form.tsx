@@ -95,7 +95,7 @@ export function GoalChangeForm(props: {
         <p className="font-display text-lg font-bold text-ink">Saved. {GOAL_LABEL[goal]} it is.</p>
         <p className="-mt-2 text-sm text-muted">Your history stays. Only targets from today change.</p>
         {saved.programChanged ? (
-          <div className="flex flex-col gap-1 rounded-2xl bg-field px-3.5 py-3">
+          <div className="flex flex-col gap-1 rounded-control bg-field px-3.5 py-3">
             <p className="text-sm font-bold text-ink">
               Your program was built for {saved.oldGoal}. Build a new one?
             </p>
@@ -129,12 +129,12 @@ export function GoalChangeForm(props: {
               role="radio"
               aria-checked={on}
               onClick={() => pick(g)}
-              className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-[14px] bg-card px-3.5 py-2 text-left ${
-                on ? "shadow-[inset_0_0_0_2px_var(--ink)]" : "shadow-[inset_0_0_0_1px_var(--control-border)]"
-              }`}
+              className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-control bg-card px-3.5 py-2 text-left ${
+ on ? "shadow-[inset_0_0_0_2px_var(--ink)]" : "shadow-[inset_0_0_0_1px_var(--control-border)]"
+ }`}
             >
               <span>
-                <span className="block text-[15px] font-bold text-ink">{GOAL_LABEL[g]}</span>
+                <span className="block text-sm font-bold text-ink">{GOAL_LABEL[g]}</span>
                 <span className="block text-xs text-muted">
                   {g === startGoal ? "Current goal" : HINT[g] ?? ""}
                 </span>
@@ -142,15 +142,15 @@ export function GoalChangeForm(props: {
               <span
                 aria-hidden
                 className={`h-[18px] w-[18px] shrink-0 rounded-full ${
-                  on ? "border-[5px] border-green" : "border-2 border-control-border"
-                }`}
+ on ? "border-[5px] border-green" : "border-2 border-control-border"
+ }`}
               />
             </button>
           );
         })}
       </div>
 
-      <label className="flex min-h-[48px] items-center justify-between gap-3 rounded-[14px] bg-field px-3.5">
+      <label className="flex min-h-[48px] items-center justify-between gap-3 rounded-control bg-field px-3.5">
         <span className="text-sm text-ink">Goal weight</span>
         <span className="flex items-center gap-1.5">
           <input
@@ -161,11 +161,11 @@ export function GoalChangeForm(props: {
             aria-label={`Goal weight in ${props.unit}`}
             onChange={(e) => setWeight(e.target.value)}
           />
-          <span className="text-[13px] text-muted">{props.unit}</span>
+          <span className="text-xs text-muted">{props.unit}</span>
         </span>
       </label>
 
-      <section className="flex flex-col gap-1.5 rounded-2xl bg-field px-3.5 py-3">
+      <section className="flex flex-col gap-1.5 rounded-control bg-field px-3.5 py-3">
         <h2 className="text-xs font-bold text-muted">What changes</h2>
         <label className="flex items-center justify-between gap-3">
           <span className="text-sm text-ink">
@@ -174,7 +174,7 @@ export function GoalChangeForm(props: {
           </span>
           <span className="flex items-center gap-1">
             <input className={num} inputMode="numeric" value={kcal} onChange={(e) => setKcal(e.target.value)} />
-            <span className="w-7 text-[13px] text-muted">kcal</span>
+            <span className="w-7 text-xs text-muted">kcal</span>
           </span>
         </label>
         <label className="flex items-center justify-between gap-3">
@@ -183,14 +183,14 @@ export function GoalChangeForm(props: {
           </span>
           <span className="flex items-center gap-1">
             <input className={num} inputMode="numeric" value={protein} onChange={(e) => setProtein(e.target.value)} />
-            <span className="w-7 text-[13px] text-muted">g</span>
+            <span className="w-7 text-xs text-muted">g</span>
           </span>
         </label>
         <div className="flex items-center justify-between gap-3 text-sm">
           <span className="text-ink">Program</span>
           <strong className="text-right text-ink">{programLine}</strong>
         </div>
-        <span className="text-[11px] text-muted">Estimates. Adjust them if you like.</span>
+        <span className="text-xs text-muted">Estimates. Adjust them if you like.</span>
       </section>
 
       {error ? (
@@ -199,7 +199,7 @@ export function GoalChangeForm(props: {
         </p>
       ) : null}
 
-      <button type="button" onClick={() => void save()} disabled={busy} className="btn-primary min-h-12 w-full text-[15px]">
+      <button type="button" onClick={() => void save()} disabled={busy} className="btn-primary btn-lg w-full">
         {busy ? "Saving…" : "Save goal"}
       </button>
       <p className="-mt-1 text-center text-xs text-muted">Your history stays. Only targets from today change.</p>

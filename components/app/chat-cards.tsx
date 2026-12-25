@@ -26,14 +26,14 @@ function showWeight(kg: number, unit: WeightUnit): string {
 }
 
 // In-card buttons: btn-primary/btn-secondary already give the 44px minimum height.
-const BTN_PRIMARY = "btn-primary btn-primary-green px-3 text-xs";
-const BTN_APPROVE = "btn-primary px-3 text-xs"; // ember edge: a change that needs your OK
-const BTN_SECONDARY = "btn-secondary px-3 text-xs";
-const CARD = "glass flex w-[90%] flex-col gap-1.5 self-start !rounded-tile px-3.5 py-3";
+const BTN_PRIMARY = "btn-primary !min-h-[44px] !px-3.5 text-sm";
+const BTN_APPROVE = "btn-primary !min-h-[44px] !px-3.5 text-sm";
+const BTN_SECONDARY = "btn-secondary !min-h-[44px] !px-3.5 text-sm";
+const CARD = "panel flex w-full flex-col gap-2 p-4";
 // Small saved/undone confirmation (weight, sleep).
-const STATUS = "flex max-w-[90%] flex-col self-start rounded-[14px] bg-green-soft px-3 py-2";
-const TITLE = "text-[13px] font-bold text-ink";
-const UNDO = "min-h-11 shrink-0 rounded-lg px-2 text-xs font-bold text-ink underline disabled:opacity-50";
+const STATUS = "flex w-full flex-col rounded-control bg-green-soft px-3.5 py-2";
+const TITLE = "text-sm font-bold text-ink";
+const UNDO = "min-h-[44px] shrink-0 rounded-control px-2 text-sm font-semibold text-ink underline disabled:opacity-50";
 
 function CheckIcon() {
   return (
@@ -77,11 +77,11 @@ function FoodRows({ items }: { items: CardFood[] }) {
     <ul className="flex flex-col gap-1">
       {items.map((f, i) => (
         <li key={f.id ?? i} className="flex items-baseline justify-between gap-3">
-          <span className="text-[13px] text-ink">
+          <span className="text-sm text-ink">
             {f.name}
             {f.serving ? <span>, {f.serving}</span> : null}
           </span>
-          <span className="tnum shrink-0 text-[13px] text-muted">
+          <span className="tnum shrink-0 text-sm text-muted">
             {f.kcal != null ? fmtInt(f.kcal) : "—"}
             {f.protein_g != null ? ` · P${Math.round(f.protein_g)}` : ""}
           </span>
@@ -156,7 +156,7 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
           <div className="mt-0.5 flex flex-wrap gap-2">
             {toSave.map((f) =>
               saved[f.id!] ? (
-                <span key={f.id} className="flex min-h-9 items-center text-xs font-bold text-green">
+                <span key={f.id} className="flex min-h-[44px] items-center text-sm font-semibold text-green">
                   {toSave.length > 1 ? `${f.name} saved to library` : "Saved to library"}
                 </span>
               ) : (
@@ -232,7 +232,7 @@ function FixedFoodCardView({
           </p>
           <div className="mt-0.5 flex flex-wrap gap-2">
             {saved ? (
-              <span className="flex min-h-9 items-center text-xs font-bold text-green">Saved to library</span>
+              <span className="flex min-h-[44px] items-center text-sm font-semibold text-green">Saved to library</span>
             ) : (
               <button
                 type="button"
@@ -327,7 +327,7 @@ function PastFoodCardView({
                   max={today}
                   min={addDays(today, -366)}
                   onChange={(e) => setOther(e.target.value)}
-                  className="field mt-1 text-sm font-medium"
+                  className="field mt-1 bg-card text-sm font-medium"
                 />
               </label>
               <button
@@ -363,11 +363,11 @@ function WeightCardView({
   const when = card.date === today ? "" : ` for ${dayWord(card.date, today)}`;
   return (
     <div role="status" className={STATUS}>
-      <div className="flex min-h-9 items-center gap-2.5">
+      <div className="flex min-h-[44px] items-center gap-2.5">
         {status === "undone" ? (
-          <span className="text-[13px] font-medium text-muted">Weight change undone{when}.</span>
+          <span className="text-xs font-medium text-muted">Weight change undone{when}.</span>
         ) : (
-          <span className="tnum flex items-center gap-2 text-[13px] text-ink">
+          <span className="tnum flex items-center gap-2 text-sm text-ink">
             <CheckIcon />
             <span>
               Weight saved{when} · <strong className="font-display">{showWeight(card.kg, unit)}</strong>
@@ -407,11 +407,11 @@ function SleepCardView({
   const when = card.date === today ? "" : ` for ${dayWord(card.date, today)}`;
   return (
     <div role="status" className={STATUS}>
-      <div className="flex min-h-9 items-center gap-2.5">
+      <div className="flex min-h-[44px] items-center gap-2.5">
         {status === "undone" ? (
-          <span className="text-[13px] font-medium text-muted">Sleep change undone{when}.</span>
+          <span className="text-xs font-medium text-muted">Sleep change undone{when}.</span>
         ) : (
-          <span className="tnum flex items-center gap-2 text-[13px] text-ink">
+          <span className="tnum flex items-center gap-2 text-sm text-ink">
             <CheckIcon />
             <span>
               Sleep saved{when} · <strong className="font-display">{sleepText(card.duration_min, card.quality)}</strong>
@@ -449,7 +449,7 @@ function GoalCardView({
   return (
     <section
       aria-label="Goal change proposal"
-      className={`${CARD} ${status === "pending" ? "shadow-[inset_3px_0_0_var(--ember),var(--shadow-card)]" : ""}`}
+      className={CARD}
     >
       <div className="flex items-center justify-between gap-2">
         <span className={TITLE}>
@@ -460,7 +460,7 @@ function GoalCardView({
       <p className="text-sm font-bold text-ink">
         {GOAL_LABEL[from.goal]} → {GOAL_LABEL[to.goal]}
       </p>
-      <dl className="tnum flex flex-col gap-1 text-[13px]">
+      <dl className="tnum flex flex-col gap-1 text-xs">
         <div className="flex justify-between">
           <dt className="text-ink">Calories</dt>
           <dd>
@@ -557,9 +557,9 @@ function HealthCardView({
         <span className="mark mark-neutral">{verb}</span>
       </div>
       <p className="text-sm font-bold text-ink">{card.condition}</p>
-      {card.notes ? <p className="text-[13px] text-muted">{card.notes}</p> : null}
+      {card.notes ? <p className="text-xs text-muted">{card.notes}</p> : null}
       {card.avoid && card.avoid.length && !resolve ? (
-        <p className="text-[13px] font-semibold text-ink">
+        <p className="text-sm font-semibold text-ink">
           {card.avoid
             .map((a) => AVOID_TEXT[a] ?? a)
             .join(" · ")
@@ -579,7 +579,7 @@ function HealthCardView({
                 role="radio"
                 aria-checked={weeks === w}
                 onClick={() => setWeeks(w)}
-                className={`min-h-[44px] rounded-control border px-3 text-[13px] ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
+                className={`min-h-[44px] rounded-control border px-3 text-sm ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
               >
                 {w} weeks
               </button>
@@ -591,7 +591,7 @@ function HealthCardView({
                 role="radio"
                 aria-checked={weeks === w}
                 onClick={() => setWeeks(w)}
-                className={`min-h-[44px] rounded-control border px-3 text-[13px] ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
+                className={`min-h-[44px] rounded-control border px-3 text-sm ${weeks === w ? "border-ink bg-ink font-bold text-card" : "border-control-border bg-card font-semibold text-muted"}`}
               >
                 {w === "date" ? "Pick a date" : "Ongoing"}
               </button>
@@ -673,8 +673,8 @@ export function ChatCards({
           case "health_consent":
             return (
               <div key={card.key} className={CARD}>
-                <p className="text-[13px] text-ink">Health notes are off, so nothing was saved.</p>
-                <Link href="/profile" className={`${BTN_SECONDARY} mt-0.5 self-start`}>
+                <p className="text-sm text-ink">Health notes are off, so nothing was saved.</p>
+                <Link href="/profile/health" className={`${BTN_SECONDARY} mt-0.5 self-start`}>
                   Turn on health notes
                 </Link>
               </div>

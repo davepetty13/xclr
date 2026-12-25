@@ -4,8 +4,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-// Glass v3 nav: solid white bar, hairline top, 5 items. Active = ink label +
-// green icon. Height is exactly h-20 (+ safe area); the chat composer is pinned
+// Solid bar, thin line on top, 5 items; the current one is bright and bold. Height is exactly h-20 (+ safe area); the chat composer is pinned
 // at that offset, so keep them in sync.
 const TABS: { href: string; label: string; icon: ReactNode }[] = [
   {
@@ -50,9 +49,9 @@ export function BottomNav({ trainDot = false }: { trainDot?: boolean }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-1px_0_var(--hairline)]"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-hairline bg-paper pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto flex h-20 w-full max-w-md items-start justify-around pt-2">
+      <div className="mx-auto flex h-20 w-full max-w-md items-start justify-around pt-2.5">
         {TABS.map((t) => {
           const active =
             t.href === "/"
@@ -66,9 +65,9 @@ export function BottomNav({ trainDot = false }: { trainDot?: boolean }) {
               href={t.href}
               aria-current={active ? "page" : undefined}
               aria-label={t.href === "/workout" && trainDot ? `${t.label}, new plan waiting` : undefined}
-              className={`relative flex min-h-[44px] w-16 flex-col items-center gap-[3px] text-[11px] ${
-                active ? "font-bold text-ink" : "font-semibold text-muted"
-              }`}
+              className={`relative flex min-h-[44px] w-16 flex-col items-center gap-[3px] text-xs ${
+ active ? "font-bold text-ink" : "font-medium text-muted"
+ }`}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -80,7 +79,6 @@ export function BottomNav({ trainDot = false }: { trainDot?: boolean }) {
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
-                className={active ? "text-green" : undefined}
               >
                 {t.icon}
               </svg>

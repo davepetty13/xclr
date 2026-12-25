@@ -651,7 +651,7 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
           void finish({ health_consent: false, medical_conditions: [] });
         }}
       >
-        <label className="glass flex items-start gap-3 p-4">
+        <label className="panel flex items-start gap-3 p-4">
           <input
             type="checkbox"
             checked={data.health_consent}
@@ -674,7 +674,7 @@ export function OnboardingWizard({ initialName }: { initialName: string }) {
         {data.health_consent ? (
           <div className="space-y-3">
             {data.medical_conditions.map((c, i) => (
-              <div key={i} className="glass space-y-2 p-3">
+              <div key={i} className="panel space-y-2 p-3">
                 <AutoGrowTextarea
                   value={c.condition}
                   onChange={(v) => setCondition(i, { condition: v })}

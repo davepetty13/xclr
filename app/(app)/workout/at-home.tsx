@@ -11,14 +11,6 @@ import { Switch } from "@/components/app/switch";
 const DB_OPTIONS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 17.5, 20, 22.5, 24, 30, 40];
 const KB_OPTIONS = [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32];
 
-function HouseIcon() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-green">
-      <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
-    </svg>
-  );
-}
-
 // "At home today": one switch swaps today's exercises for home versions. The
 // gym plan never changes; it's for today only.
 export function AtHome({
@@ -69,36 +61,31 @@ export function AtHome({
   }
 
   return (
-    <section
-      aria-label="At home today"
-      className={`flex flex-col gap-1.5 px-3.5 py-3 ${isOn ? "rounded-tile bg-green-soft" : "glass"}`}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <HouseIcon />
-          <span className="text-[15px] font-bold text-ink">At home today</span>
+    <section aria-label="Train at home" className="pt-1">
+      <div className="flex min-h-[44px] items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-base font-semibold text-ink">Train at home</p>
+          <p className="text-xs text-muted">
+            {isOn
+              ? on
+                ? `${swappedCount} exercise${swappedCount === 1 ? "" : "s"} swapped for today. Your gym plan stays the same.`
+                : "Switching to home versions…"
+              : "Swaps in home versions, today only"}
+          </p>
         </div>
-        <Switch on={isOn} label="At home today" busy={busy} onChange={() => void toggle()} />
+        <Switch on={isOn} label="Train at home" busy={busy} onChange={() => void toggle()} />
       </div>
-      <p className="text-xs text-ink">
-        Using: {describeEquipment(equipment)} ·{" "}
-        <button
-          ref={changeRef}
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => setSetupOpen(true)}
-          className="min-h-[40px] font-semibold underline"
-        >
-          change
-        </button>
-      </p>
-      <p className="text-xs text-muted">
-        {isOn
-          ? on
-            ? `${swappedCount} exercise${swappedCount === 1 ? "" : "s"} swapped for home versions. Your gym plan stays the same.`
-            : "Switching to home versions…"
-          : "Swap today's exercises for home versions. Your gym plan stays the same."}
-      </p>
+      <button
+        ref={changeRef}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => setSetupOpen(true)}
+        className="flex min-h-[44px] w-full items-center text-left text-xs text-muted"
+      >
+        <span>
+          With {describeEquipment(equipment)} · <span className="font-semibold text-green">Change</span>
+        </span>
+      </button>
       <ErrorLine error={error} />
       {setupOpen ? (
         <HomeSetup
@@ -160,7 +147,7 @@ function HomeSetup({
 
   const row = (label: string, checked: boolean, onChange: (v: boolean) => void, extra?: React.ReactNode, last = false) => (
     <div className={`flex min-h-[54px] items-center gap-2.5 ${last ? "" : "border-b border-hairline"}`}>
-      <label className="flex min-h-[44px] flex-1 items-center gap-2.5 text-[15px] font-semibold text-ink">
+      <label className="flex min-h-[44px] flex-1 items-center gap-2.5 text-sm font-semibold text-ink">
         <input
           type="checkbox"
           checked={checked}
@@ -172,12 +159,12 @@ function HomeSetup({
       {extra}
     </div>
   );
-  const smallSelect = "field min-h-[40px] bg-card px-2 text-[13px] font-semibold disabled:opacity-55";
+  const smallSelect = "field min-h-[44px] bg-card px-2 text-sm font-semibold disabled:opacity-55";
 
   return (
     <Sheet title="What do you have at home?" onClose={onClose} returnFocus={returnFocus}>
-      <p className="text-[13px] text-muted">Xclr picks home versions of your exercises from this. Change it any time.</p>
-      <div className="rounded-[16px] border border-control-border px-3">
+      <p className="text-xs text-muted">Xclr picks home versions of your exercises from this. Change it any time.</p>
+      <div className="rounded-tile border border-control-border px-3">
         {row(
           "Dumbbells",
           hasDb,
@@ -229,12 +216,12 @@ function HomeSetup({
         )}
       </div>
       {preview.length ? (
-        <p className="rounded-[14px] bg-green-soft px-3 py-2.5 text-xs leading-snug text-ink">
+        <p className="rounded-control bg-green-soft px-3 py-2.5 text-xs leading-snug text-ink">
           With this setup, {dayName} becomes: {preview.join(", ")}. Light weights get slower reps to make them count.
         </p>
       ) : null}
       <ErrorLine error={error} />
-      <button type="button" disabled={busy} onClick={() => void save()} className="btn-primary btn-primary-green w-full text-[15px]">
+      <button type="button" disabled={busy} onClick={() => void save()} className="btn-primary w-full text-sm">
         {busy ? "Saving…" : "Save"}
       </button>
     </Sheet>

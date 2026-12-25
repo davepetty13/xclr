@@ -19,15 +19,15 @@ const SWIPE_PX = 50;
 
 // A small frosted card inside the picture area.
 function MiniCard({ className = "", children }: { className?: string; children: ReactNode }) {
-  return <div className={`glass absolute !rounded-2xl px-3 py-2.5 ${className}`}>{children}</div>;
+  return <div className={`absolute rounded-control border border-hairline bg-paper px-3 py-2.5 ${className}`}>{children}</div>;
 }
 
 function Stage({ children }: { children: ReactNode }) {
   return (
     <div
       aria-hidden="true"
-      className="relative h-[330px] shrink-0 overflow-hidden rounded-[20px]"
-      style={{ background: "radial-gradient(70% 70% at 50% 30%, var(--card) 0, var(--figure-stage) 100%)" }}
+      className="relative h-[330px] shrink-0 overflow-hidden rounded-tile"
+      style={{ background: "radial-gradient(70% 70% at 50% 30%, var(--figure-stage-top) 0, var(--figure-stage) 100%)" }}
     >
       {children}
     </div>
@@ -39,8 +39,8 @@ function WelcomePicture() {
     <Stage>
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5">
         <XclrMark size={76} />
-        <div className="font-display text-[22px] font-bold tracking-[0.24em] text-ink">XCLR</div>
-        <div className="text-[13px] text-muted">Your coach for food, training &amp; your Watch</div>
+        <div className="font-display text-xl font-bold tracking-[0.24em] text-ink">XCLR</div>
+        <div className="text-xs text-muted">Your coach for food, training &amp; your Watch</div>
       </div>
     </Stage>
   );
@@ -50,12 +50,12 @@ function TodayPicture() {
   return (
     <Stage>
       <MiniCard className="inset-x-[22px] top-10">
-        <div className="text-[11px] text-muted">Calories left</div>
-        <div className="tnum font-display text-[38px] font-bold text-ink">1,240</div>
-        <div className="h-1.5 rounded-[3px] bg-band-track">
-          <div className="h-1.5 w-[48%] rounded-[3px] bg-green" />
+        <div className="text-xs text-muted">Calories left</div>
+        <div className="tnum font-display text-3xl font-bold text-ink">1,240</div>
+        <div className="h-1.5 rounded-full bg-track">
+          <div className="h-1.5 w-[48%] rounded-full bg-green" />
         </div>
-        <div className="tnum mt-2 flex gap-[18px] text-[11px] text-muted">
+        <div className="tnum mt-2 flex gap-[18px] text-xs text-muted">
           <span>
             Eaten <b className="text-ink">1,160</b>
           </span>
@@ -78,9 +78,9 @@ function TodayPicture() {
 function Bubble({ me, children }: { me?: boolean; children: ReactNode }) {
   return (
     <div
-      className={`max-w-[80%] rounded-2xl px-3 py-[9px] text-[13px] shadow-card ${
-        me ? "self-end bg-ink text-card" : "self-start bg-card text-ink"
-      }`}
+      className={`max-w-[80%] rounded-control px-3 py-[9px] text-xs ${
+ me ? "self-end bg-ink text-paper" : "self-start border border-hairline bg-paper text-ink"
+ }`}
     >
       {children}
     </div>
@@ -117,7 +117,7 @@ function SquatStill() {
 }
 
 function TrainPicture() {
-  const chip = "whitespace-nowrap rounded-lg border border-control-border px-2.5 py-1.5 text-[11px] font-bold text-ink";
+  const chip = "whitespace-nowrap rounded-control border border-control-border px-2.5 py-1.5 text-xs font-bold text-ink";
   return (
     <Stage>
       <MiniCard className="inset-x-5 top-6">
@@ -125,18 +125,18 @@ function TrainPicture() {
           <b className="text-sm text-ink">Goblet squat</b>
           <span className="tnum text-xs text-muted">3 × 12 · 12 kg</span>
         </div>
-        <div className="my-2 flex h-[120px] items-center justify-center overflow-hidden rounded-xl bg-[var(--figure-stage)] py-1.5">
+        <div className="my-2 flex h-[120px] items-center justify-center overflow-hidden rounded-control bg-[var(--figure-stage)] py-1.5">
           <SquatStill />
         </div>
         <div className="flex gap-1.5 overflow-hidden">
-          <span className={chip}>▶ Watch how</span>
+          <span className={chip}>Follow along</span>
           <span className={chip}>Show move</span>
-          <span className="tnum whitespace-nowrap rounded-lg bg-green-soft px-2.5 py-1.5 text-[11px] font-bold text-green">12 kg × 12 ✓</span>
+          <span className="tnum whitespace-nowrap rounded-control bg-green-soft px-2.5 py-1.5 text-xs font-bold text-green">12 kg × 12 ✓</span>
         </div>
       </MiniCard>
       <MiniCard className="inset-x-5 top-[262px]">
         <div className="text-xs text-ink">
-          <b>Edit day…</b> · <b>At home today</b> · <b>+ Add activity</b>
+          <b>Edit this day</b> · <b>Train at home</b> · <b>Add activity</b>
         </div>
       </MiniCard>
     </Stage>
@@ -164,25 +164,25 @@ function SetupPicture() {
 const CARDS: { title: string; body: string; picture: () => JSX.Element; next: string }[] = [
   {
     title: "Welcome to Xclr",
-    body: "A 30-second tour of the basics. You can replay it any time from Profile.",
+    body: "A 30-second tour of the basics. You can replay it any time from You (your initial, top right). Prefer a light screen? That switch is there too.",
     picture: WelcomePicture,
     next: "Start",
   },
   {
     title: "Today: your day at a glance",
-    body: "Calories left, protein, steps and today’s session — all on one screen. Tap anything to see more.",
+    body: "Calories left, protein, steps and today’s session, all on one screen. Tap anything to see more.",
     picture: TodayPicture,
     next: "Next",
   },
   {
     title: "Log food by just saying it",
-    body: "Type what you ate in Coach — “2 eggs and garlic rice” — or snap a photo. Your usual meals become one tap.",
+    body: "Type what you ate in Coach — “2 eggs and garlic rice”, or snap a photo. Your usual meals become one tap.",
     picture: FoodPicture,
     next: "Next",
   },
   {
     title: "Train: follow your plan",
-    body: "Log each set, see the move with Show move, or Watch how on YouTube. Change the day or train at home any time.",
+    body: "Tap Start workout, then log each set. A rest timer starts by itself. Follow along with the move, or change the day any time.",
     picture: TrainPicture,
     next: "Next",
   },
@@ -272,16 +272,16 @@ export function WelcomeTour({ onClose }: { onClose: () => void }) {
             if (!last) goNext();
           } else goBack();
         }}
-        className="pop fixed inset-x-3.5 top-1/2 z-40 mx-auto flex h-[min(714px,calc(100dvh-28px))] w-auto max-w-[362px] -translate-y-1/2 flex-col gap-3.5 overflow-y-auto !rounded-[28px] px-[18px] pb-5 pt-[18px] outline-none"
+        className="pop fixed inset-x-3.5 top-1/2 z-40 mx-auto flex h-[min(714px,calc(100dvh-28px))] w-auto max-w-[362px] -translate-y-1/2 flex-col gap-3.5 overflow-y-auto !rounded-card px-[18px] pb-5 pt-[18px] outline-none"
       >
         <div className="flex items-center justify-between">
-          <span className="tnum text-xs font-bold tracking-[0.08em] text-muted">
-            QUICK TOUR · {step + 1} OF {TOTAL}
+          <span className="tnum text-xs font-semibold text-muted">
+            Quick tour · {step + 1} of {TOTAL}
           </span>
           <button
             type="button"
             onClick={() => closeRef.current()}
-            className="-mr-2 inline-flex min-h-[40px] min-w-[40px] items-center justify-center px-2 text-[13px] font-semibold text-ink underline"
+            className="-mr-2 inline-flex min-h-[44px] min-w-[40px] items-center justify-center px-2 text-sm font-semibold text-ink underline"
           >
             Skip
           </button>
@@ -290,20 +290,20 @@ export function WelcomeTour({ onClose }: { onClose: () => void }) {
         <div key={step} aria-live="polite" className="tour-in flex flex-col gap-3.5">
           <Picture />
           <h2 className="font-display text-2xl font-bold leading-[1.15] tracking-[-0.02em] text-ink">{card.title}</h2>
-          <p className="text-[15px] leading-normal text-band-secondary">{card.body}</p>
+          <p className="text-sm leading-normal text-muted">{card.body}</p>
           {last ? (
             <div className="flex gap-2">
               <Link
                 href="/profile/health-sync"
                 onClick={() => closeRef.current()}
-                className="btn-secondary min-h-[40px] flex-1 px-3 text-[13px]"
+                className="btn-secondary min-h-[44px] flex-1 px-3 text-sm"
               >
                 Connect Watch
               </Link>
               <Link
                 href="/profile/notifications"
                 onClick={() => closeRef.current()}
-                className="btn-secondary min-h-[40px] flex-1 px-3 text-[13px]"
+                className="btn-secondary min-h-[44px] flex-1 px-3 text-sm"
               >
                 Turn on reminders
               </Link>
@@ -324,7 +324,7 @@ export function WelcomeTour({ onClose }: { onClose: () => void }) {
             ref={nextRef}
             type="button"
             onClick={goNext}
-            className="btn-primary btn-primary-green min-h-[48px] !rounded-xl px-[22px] text-[15px]"
+            className="btn-primary min-h-[48px] !rounded-control px-[22px] text-sm"
           >
             {card.next}
           </button>

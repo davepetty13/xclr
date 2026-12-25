@@ -45,20 +45,20 @@ export function DayEndBar({
 
   if (canUndo && endedAtLabel) {
     return (
-      <div className="glass flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2">
-        <p className="min-w-0 text-[13px] text-muted">
+      <div className="panel flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2">
+        <p className="min-w-0 text-sm text-muted">
           {prevLabel} ended at {endedAtLabel}. New food goes on today.
         </p>
         <button
           type="button"
           disabled={pending}
           onClick={() => run(undoEndMyDay)}
-          className="btn-secondary shrink-0 px-3 text-xs"
+          className="btn-secondary shrink-0 !px-4 text-sm"
         >
           {pending ? "Undoing…" : "Undo"}
         </button>
         {msg && !msg.ok ? (
-          <p role="alert" className="w-full text-xs text-ember-text">
+          <p role="alert" className="w-full text-sm text-ember-text">
             {msg.text}
           </p>
         ) : null}
@@ -69,8 +69,8 @@ export function DayEndBar({
   if (mode === "time") {
     if (!stillPrevious) return null;
     return (
-      <p className="glass px-4 py-2.5 text-[13px] text-muted">
-        Still <span className="font-semibold text-ink">{dayLabel}</span> — your day ends at {endsAtLabel}.
+      <p className="text-sm text-muted">
+        Still <span className="font-semibold text-ink">{dayLabel}</span>, your day ends at {endsAtLabel}.
       </p>
     );
   }
@@ -78,29 +78,29 @@ export function DayEndBar({
   if (!canEnd) return null;
 
   return (
-    <div className="glass flex flex-col gap-2 px-4 py-2.5">
+    <div className="panel flex flex-col gap-2 px-4 py-3">
       {asking ? (
         <>
-          <p className="text-[13px] text-ink">
+          <p className="text-sm text-ink">
             End <span className="font-semibold">{dayLabel}</span>? Anything you log after this goes on {nextLabel}.
           </p>
-          <div className="flex gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={pending}
               onClick={() => run(endMyDay)}
-              className="btn-primary px-4 text-xs"
+              className="btn-primary text-sm"
             >
               {pending ? "Ending…" : "End day"}
             </button>
-            <button type="button" disabled={pending} onClick={() => setAsking(false)} className="btn-secondary px-4 text-xs">
+            <button type="button" disabled={pending} onClick={() => setAsking(false)} className="btn-secondary text-sm">
               Cancel
             </button>
           </div>
         </>
       ) : (
         <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 text-[13px] text-muted">
+          <p className="min-w-0 text-sm text-muted">
             {stillPrevious ? (
               <>
                 Still <span className="font-semibold text-ink">{dayLabel}</span> · ends by {endsAtLabel}
@@ -109,13 +109,13 @@ export function DayEndBar({
               <>Done for {dayLabel}?</>
             )}
           </p>
-          <button type="button" onClick={() => setAsking(true)} className="btn-secondary shrink-0 px-3 text-xs">
+          <button type="button" onClick={() => setAsking(true)} className="btn-secondary shrink-0 !px-4 text-sm">
             End my day
           </button>
         </div>
       )}
       {msg && !msg.ok ? (
-        <p role="alert" className="text-xs text-ember-text">
+        <p role="alert" className="text-sm text-ember-text">
           {msg.text}
         </p>
       ) : null}

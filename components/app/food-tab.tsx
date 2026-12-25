@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   saveFoodEdit,
   removeFoodLog,
   quickAddFromLibrary,
 } from "@/app/(app)/food/actions";
+import { Ring } from "@/components/app/ui";
 import { BarcodeScanner } from "@/components/app/barcode-scanner";
 
 type FoodRow = {
@@ -36,21 +38,25 @@ export function FoodTab({
   foods,
   library,
   dateLabel,
+  defaultMeal,
   calTarget,
   proteinTarget,
   loadError = false,
   userId,
+  topActions,
 }: {
   foods: FoodRow[];
   library: LibRow[];
   dateLabel: string;
+  defaultMeal: string; // from the time of day
   calTarget: number;
   proteinTarget: number;
   loadError?: boolean;
   userId: string;
+  topActions: React.ReactNode;
 }) {
   const router = useRouter();
-  const [meal, setMeal] = useState<string>("lunch");
+  const [meal, setMeal] = useState<string>(defaultMeal);
   const [added, setAdded] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<FoodRow | null>(null);
@@ -84,42 +90,59 @@ export function FoodTab({
   }
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-5">
-      <header className="px-1">
-        <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">Food</h1>
-        <p className="mt-0.5 text-xs text-muted">{dateLabel}</p>
+    <main className="flex flex-col gap-4 px-[22px] pb-8 pt-3.5">
+      <header className="flex min-h-[44px] items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">Food</h1>
+          <p className="text-xs text-muted">{dateLabel}</p>
+        </div>
+        {topActions}
       </header>
 
-      {/* The one top band: today's totals */}
-      <section aria-label="Today's food totals" className="band grid grid-cols-3">
-        <div className="band-edge px-3.5 py-3">
-          <p className="text-[11px] text-band-label">{left >= 0 ? "Left" : "Over"}</p>
-          <p className="tnum font-display text-[19px] font-bold">{fmt(Math.abs(left))}</p>
+      <section aria-label="Today's food totals" className="flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-display text-hero font-bold tracking-[-0.03em] text-ink">{fmt(Math.abs(left))}</p>
+            <p className="text-base text-muted">{left >= 0 ? "calories left" : "calories over"}</p>
+          </div>
+          <Ring
+            arcs={[
+              { pct: kcalEaten / calTarget, color: "green" },
+              { pct: proteinNow / proteinTarget, color: "amber" },
+            ]}
+            label={`Eaten ${fmt(kcalEaten)} of ${fmt(calTarget)} kcal, protein ${fmt(proteinNow)} of ${proteinTarget} g`}
+          />
         </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Eaten</p>
-          <p className="tnum font-display text-[19px] font-bold">{fmt(kcalEaten)}</p>
-        </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Protein</p>
-          <p className="tnum font-display text-[19px] font-bold">
-            {fmt(proteinNow)}
-            <span className="text-xs text-band-secondary"> / {proteinTarget} g</span>
-          </p>
-        </div>
+        <dl className="flex gap-9">
+          {[
+            { k: "Eaten", v: fmt(kcalEaten), of: fmt(calTarget), dot: "bg-green" },
+            { k: "Protein", v: fmt(proteinNow), of: `${proteinTarget} g`, dot: "bg-amber" },
+          ].map((x) => (
+            <div key={x.k}>
+              <dt className="flex items-center gap-1.5 text-xs text-muted">
+                <span aria-hidden="true" className={`h-2 w-2 rounded-full ${x.dot}`} />
+                {x.k}
+              </dt>
+              <dd className="tnum whitespace-nowrap font-display text-lg font-bold text-ink">
+                {x.v}
+                <span className="font-sans text-xs font-normal text-muted"> / {x.of}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
+      <BarcodeScanner userId={userId} meal={meal} />
+
       {error ? (
-        <p role="alert" className="pop px-4 py-3 text-sm font-medium text-ink">
+        <p role="alert" className="text-sm font-semibold text-ember-text">
           {error}
         </p>
       ) : null}
 
-      <BarcodeScanner userId={userId} meal={meal} />
-
       {library.length ? (
-        <label className="glass flex min-h-[44px] items-center gap-2 !rounded-[14px] px-3 text-muted">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+        <label className="field flex items-center gap-2.5 text-muted">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true" className="shrink-0">
             <circle cx="11" cy="11" r="7" />
             <path d="M20 20l-4-4" />
           </svg>
@@ -129,171 +152,141 @@ export function FoodTab({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search your foods"
-            className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
           />
         </label>
       ) : null}
 
-      {/* Meal for quick-add */}
-      <div role="tablist" aria-label="Meal" className="flex gap-5 border-b border-hairline px-1">
+      <div role="group" aria-label="Which meal to add to" className="seg">
         {SELECT_MEALS.map((m) => (
-          <button
-            key={m}
-            type="button"
-            role="tab"
-            aria-selected={meal === m}
-            onClick={() => setMeal(m)}
-            className="tab capitalize"
-          >
+          <button key={m} type="button" aria-pressed={meal === m} onClick={() => setMeal(m)} className="capitalize max-[350px]:!text-xs">
             {m}
           </button>
         ))}
       </div>
 
-      {/* Quick-add from personal library */}
-      <div className="flex items-baseline justify-between px-1">
-        <h2 className="text-sm font-bold text-ink">Your library</h2>
-        {library.length ? <span className="text-[11px] text-muted">Tap a dish to add · no AI</span> : null}
-      </div>
-      {added ? (
-        <p role="status" className="mark mark-green self-start px-3 py-2 text-xs">
+      <section aria-labelledby="lib-h">
+        <h2 id="lib-h" className="text-xs font-semibold text-muted">
+          Your library{library.length ? <> · tap to add to <span className="capitalize">{meal}</span></> : null}
+        </h2>
+        <p role="status" className="pt-1 text-sm font-semibold text-green empty:hidden">
           {added}
         </p>
-      ) : null}
-      {library.length === 0 ? (
-        <div className="glass flex flex-col gap-3 p-4">
-          <p className="text-sm font-medium text-muted">
-            No saved dishes yet. When you log food in Coach, tap <strong className="text-ink">Save to library</strong>{" "}
-            on it (or fix an estimate in Logged today) and it shows up here for one-tap adding.
-          </p>
-          <a href="/chat" className="btn-primary btn-primary-green self-start px-4 text-[13px]">
-            Log a dish in Coach
-          </a>
-        </div>
-      ) : shown.length === 0 ? (
-        <p className="px-1 text-sm text-muted">No dish in your library matches “{query}”.</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-2.5">
-          {shown.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  setAdded(null);
-                  const r = await quickAddFromLibrary(l.id, meal);
-                  if (r.ok) setAdded(`Added ${l.name} to ${meal}.`);
-                  return r;
-                })
-              }
-              aria-label={`Add ${l.name} to ${meal}`}
-              className="glass flex flex-col gap-0.5 !rounded-tile px-3.5 py-3 text-left text-ink transition-opacity disabled:opacity-50"
-            >
-              <span className="text-sm font-bold">{l.name}</span>
-              <span className="tnum text-xs text-muted">
-                {[l.serving, l.protein_g != null ? `P${Math.round(l.protein_g)}` : null]
-                  .filter(Boolean)
-                  .join(" · ") || "\u00a0"}
-              </span>
-              <span className="flex items-end justify-between gap-2">
-                <span className="tnum font-display text-[19px] font-bold">
-                  {l.kcal != null ? fmt(l.kcal) : "—"}{" "}
-                  <span className="font-sans text-xs font-medium text-muted">kcal</span>
-                </span>
-                <span aria-hidden className="btn-primary btn-primary-green min-h-[32px] px-2.5 text-xs">
-                  + Add
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Logged today */}
-      <h2 className="mt-1 px-1 text-sm font-bold text-ink">Logged today</h2>
-      {loadError ? (
-        <p role="alert" className="glass p-4 text-sm font-medium text-muted">
-          Couldn&apos;t load today&apos;s food. Try again in a moment.
-        </p>
-      ) : foods.length === 0 ? (
-        <p className="glass p-4 text-sm font-medium text-muted">
-          {library.length
-            ? "Nothing yet. Tap a dish above, or tell your coach in Chat."
-            : "Nothing yet. Tell your coach what you ate in Chat."}
-        </p>
-      ) : (
-        <ul aria-label="Logged today" className="glass px-3.5 py-0.5">
-          {foods.map((f, i) => (
-            <li
-              key={f.id}
-              className={`py-2.5 ${i < foods.length - 1 ? "border-b border-hairline" : ""}`}
-            >
-              {editing?.id === f.id ? (
-                <EditForm
-                  food={editing}
-                  busy={busy}
-                  onChange={setEditing}
-                  onCancel={() => setEditing(null)}
-                  onSave={() =>
-                    void run(() =>
-                      saveFoodEdit(f.id, {
-                        name: editing.name,
-                        serving: editing.serving,
-                        meal: editing.meal,
-                        kcal: editing.kcal,
-                        protein_g: editing.protein_g,
-                        carbs_g: editing.carbs_g,
-                        fat_g: editing.fat_g,
-                      })
-                    )
+        {library.length === 0 ? (
+          <div className="flex flex-col gap-3 pt-2">
+            <p className="text-sm text-muted">
+              No saved dishes yet. When you log food in Coach, tap <strong className="text-ink">Save to library</strong> on it (or fix an
+              estimate in Logged today) and it shows up here for one-tap adding.
+            </p>
+            <Link href="/chat" className="btn-primary self-start">
+              Log a dish in Coach
+            </Link>
+          </div>
+        ) : shown.length === 0 ? (
+          <p className="pt-2 text-sm text-muted">No dish in your library matches “{query}”.</p>
+        ) : (
+          <ul className="rows">
+            {shown.map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      setAdded(null);
+                      const r = await quickAddFromLibrary(l.id, meal);
+                      if (r.ok) setAdded(`Added ${l.name} to ${meal}.`);
+                      return r;
+                    })
                   }
-                />
-              ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setEditing(f)}
-                    className="min-h-[44px] flex-1 text-left"
-                    aria-label={`Edit ${f.name}`}
-                  >
-                    {f.meal ? (
-                      <span className="block text-[11px] font-bold capitalize text-muted">{f.meal}</span>
-                    ) : null}
-                    <span className="text-sm text-ink">
-                      {f.name}
-                      {f.serving ? <span className="text-muted">, {f.serving}</span> : null}
-                      {f.is_estimate ? <span className="mark mark-amber ml-1.5">estimate</span> : null}
+                  aria-label={`Add ${l.name} to ${meal}${l.kcal != null ? `, ${Math.round(l.kcal)} calories` : ""}`}
+                  className="row disabled:opacity-55"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-semibold text-ink">{l.name}</span>
+                    <span className="tnum block text-xs text-muted">
+                      {[l.serving, l.protein_g != null ? `${Math.round(l.protein_g)} g protein` : null].filter(Boolean).join(" · ") || "\u00a0"}
                     </span>
-                  </button>
-                  <span className="tnum shrink-0 text-[13px] text-muted">
-                    {[
-                      f.kcal != null ? fmt(f.kcal) : null,
-                      f.protein_g != null ? `P${Math.round(f.protein_g)}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || "—"}
                   </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void run(() => removeFoodLog(f.id))}
-                    aria-label={`Remove ${f.name}`}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center text-muted disabled:opacity-50"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
-                      <path d="M6 6l12 12M18 6L6 18" />
-                    </svg>
-                  </button>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {foods.some((f) => f.is_estimate) ? (
-        <p className="px-1 text-xs text-muted">Tap an estimate to fix it. Xclr remembers the fix.</p>
-      ) : null}
+                  <span className="tnum font-display text-lg font-bold text-ink">{l.kcal != null ? fmt(l.kcal) : "—"}</span>
+                  <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-segment text-xl font-semibold leading-none text-green">
+                    +
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="logged-h">
+        <h2 id="logged-h" className="text-xs font-semibold text-muted">
+          Logged today
+        </h2>
+        {loadError ? (
+          <p role="alert" className="pt-2 text-sm text-muted">
+            Couldn&apos;t load today&apos;s food. Try again in a moment.
+          </p>
+        ) : foods.length === 0 ? (
+          <p className="pt-2 text-sm text-muted">
+            {library.length ? "Nothing yet. Tap a dish above, or tell your coach." : "Nothing yet. Tell your coach what you ate."}
+          </p>
+        ) : (
+          <>
+            <ul className="rows">
+              {foods.map((f) => (
+                <li key={f.id}>
+                  {editing?.id === f.id ? (
+                    <div className="border-t border-hairline py-3">
+                      <EditForm
+                        food={editing}
+                        busy={busy}
+                        onChange={setEditing}
+                        onCancel={() => setEditing(null)}
+                        onRemove={() => void run(() => removeFoodLog(f.id))}
+                        onSave={() =>
+                          void run(() =>
+                            saveFoodEdit(f.id, {
+                              name: editing.name,
+                              serving: editing.serving,
+                              meal: editing.meal,
+                              kcal: editing.kcal,
+                              protein_g: editing.protein_g,
+                              carbs_g: editing.carbs_g,
+                              fat_g: editing.fat_g,
+                            })
+                          )
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setEditing(f)} aria-label={`Fix or remove ${f.name}`} className="row">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-base font-semibold text-ink">
+                          {f.name}
+                          {f.serving ? <span className="font-normal text-muted">, {f.serving}</span> : null}
+                        </span>
+                        <span className="tnum block text-xs text-muted">
+                          {f.meal ? <span className="capitalize">{f.meal}</span> : null}
+                          {f.protein_g != null ? `${f.meal ? " · " : ""}${Math.round(f.protein_g)} g protein` : ""}
+                          {f.is_estimate ? (
+                            <>
+                              {" · "}
+                              <strong className="font-semibold text-amber-text">estimate</strong>
+                            </>
+                          ) : null}
+                        </span>
+                      </span>
+                      <span className="tnum shrink-0 text-base text-muted">{f.kcal != null ? fmt(f.kcal) : "—"}</span>
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="border-t border-hairline pt-3 text-xs text-muted">Tap a food to fix or remove it. Xclr remembers the fix.</p>
+          </>
+        )}
+      </section>
     </main>
   );
 }
@@ -304,12 +297,14 @@ function EditForm({
   onChange,
   onSave,
   onCancel,
+  onRemove,
 }: {
   food: FoodRow;
   busy: boolean;
   onChange: (f: FoodRow) => void;
   onSave: () => void;
   onCancel: () => void;
+  onRemove: () => void;
 }) {
   const numOrNull = (v: string) => (v.trim() === "" ? null : Number(v) || null);
   const cell = "field tnum w-full text-sm font-medium outline-none placeholder:text-muted focus:border-green";
@@ -363,22 +358,15 @@ function EditForm({
           aria-label="Fat grams"
         />
       </div>
-      <div className="flex items-center gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="btn-secondary text-sm"
-        >
+      <button type="button" onClick={onSave} disabled={busy} className="btn-primary w-full">
+        {busy ? "Saving…" : "Save and remember"}
+      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onCancel} disabled={busy} className="btn-secondary">
           Cancel
         </button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={busy}
-          className="btn-primary btn-primary-green flex-1 text-sm"
-        >
-          {busy ? "Saving…" : "Save & remember"}
+        <button type="button" onClick={onRemove} disabled={busy} className="btn-secondary !text-ember-text">
+          Remove
         </button>
       </div>
     </div>

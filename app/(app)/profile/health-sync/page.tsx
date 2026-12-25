@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { StatRow, SubPage } from "@/components/app/sub-page";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/session";
 import { DEFAULT_TZ, localDate, todayLocal } from "@/lib/time";
@@ -66,34 +66,9 @@ export default async function HealthSyncPage() {
   })();
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-3.5">
-      <div className="flex items-center gap-2">
-        <Link
-          href="/profile"
-          aria-label="Back to You"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-card text-ink shadow-card"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </Link>
-        <div>
-          <h1 className="font-display text-[21px] font-bold tracking-[-0.02em] text-ink">Watch &amp; phone sync</h1>
-          <p className="text-xs text-muted">Apple Watch, Garmin and more · free</p>
-        </div>
-      </div>
+    <SubPage title="Watch and phone sync" hint="Apple Watch, Garmin and more · free">
 
-      <dl aria-label="Sync status" className="band grid grid-cols-3">
-        {band.map((s, i) => (
-          <div key={s.label} className={`px-3.5 py-3 ${i === 0 ? "shadow-[inset_3px_0_0_var(--green)]" : "border-l border-band-hairline"}`}>
-            <dt className="text-[11px] text-band-label">{s.label}</dt>
-            <dd className="tnum font-display text-[17px] font-bold">
-              {s.value}
-              {s.suffix ? <span className="text-[11px] text-band-secondary">{s.suffix}</span> : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <StatRow label="Sync status" items={band.map((b) => ({ k: b.label, v: b.value, of: b.suffix }))} />
 
       <HealthSyncPanel
         endpoint={endpoint}
@@ -103,6 +78,6 @@ export default async function HealthSyncPage() {
         syncsToday={syncsToday}
         nowMin={nowMin}
       />
-    </main>
+    </SubPage>
   );
 }

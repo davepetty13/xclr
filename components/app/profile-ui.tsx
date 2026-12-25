@@ -4,35 +4,26 @@ import type { ReactNode } from "react";
 
 // Small shared building blocks for the /profile forms. Token classes only.
 
-// Small muted heading above a frosted card. `accent="violet"` marks health.
+// One form on its own page: the page title says what it is, so the heading
+// here is for screen readers only.
 export function ProfileSection({
   title,
   id,
   children,
   badge,
-  accent,
 }: {
   title: string;
   id: string;
   children: ReactNode;
   badge?: ReactNode;
-  accent?: "violet";
 }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between px-1 pt-1">
-        <h2 id={id} className="text-xs font-bold text-muted">
-          {title}
-        </h2>
-        {badge}
-      </div>
-      <div
-        className={`glass space-y-4 px-4 py-4 ${
-          accent === "violet" ? "shadow-[inset_3px_0_0_var(--violet),var(--shadow-card)]" : ""
-        }`}
-      >
-        {children}
-      </div>
+    <section aria-labelledby={id} className="flex flex-col gap-5">
+      <h2 id={id} className="sr-only">
+        {title}
+      </h2>
+      {badge ? <div>{badge}</div> : null}
+      {children}
     </section>
   );
 }
@@ -62,9 +53,7 @@ export function Chip({
       aria-checked={on}
       onClick={onClick}
       className={`min-h-[44px] rounded-control border px-3.5 text-sm transition-colors ${
-        on
-          ? "border-ink bg-ink font-bold text-card"
-          : "border-control-border bg-card font-semibold text-muted"
+        on ? "border-ink bg-ink font-bold text-paper" : "border-control-border font-medium text-ink"
       }`}
     >
       {children}
@@ -103,17 +92,17 @@ export function SaveRow({
           {error}
         </p>
       ) : null}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-col gap-2">
         <button
           type="button"
           onClick={onSave}
           disabled={busy}
-          className="btn-primary btn-primary-green px-5 text-sm"
+          className="btn-primary btn-lg w-full"
         >
           {busy ? "Saving…" : label}
         </button>
         {saved && !error ? (
-          <span aria-live="polite" className="text-sm font-semibold text-green">
+          <span aria-live="polite" className="text-center text-sm font-semibold text-green">
             Saved
           </span>
         ) : null}

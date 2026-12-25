@@ -101,11 +101,11 @@ export function OptionCard({
       type="button"
       onClick={onClick}
       aria-pressed={selected}
-      className={`w-full rounded-tile px-4 py-3.5 text-left shadow-card transition-colors ${
-        selected
-          ? "bg-green-soft shadow-[var(--shadow-card),inset_0_0_0_1.5px_var(--green)]"
-          : "bg-card"
-      }`}
+      className={`w-full rounded-tile px-4 py-3.5 text-left transition-colors ${
+ selected
+ ? "bg-green-soft shadow-[inset_0_0_0_1.5px_var(--green)]"
+ : "shadow-[inset_0_0_0_1px_var(--control-border)]"
+ }`}
     >
       <span className="block text-base font-semibold text-ink">{label}</span>
       {hint ? <span className="mt-0.5 block text-sm text-muted">{hint}</span> : null}
@@ -128,10 +128,10 @@ export function Chip({
       onClick={onClick}
       aria-pressed={selected}
       className={`min-h-[44px] rounded-control border px-4 text-sm font-semibold transition-colors ${
-        selected
-          ? "border-ink bg-ink text-card"
-          : "border-hairline bg-card text-ink hover:border-muted"
-      }`}
+ selected
+ ? "border-ink bg-ink text-paper"
+ : "border-hairline bg-card text-ink hover:border-muted"
+ }`}
     >
       {label}
     </button>
@@ -155,9 +155,9 @@ export function Segmented<T extends string>({
           type="button"
           onClick={() => onChange(o.value)}
           aria-pressed={value === o.value}
-          className={`min-h-[44px] flex-1 rounded-[8px] px-3 text-sm font-semibold transition-colors ${
-            value === o.value ? "bg-card font-bold text-ink shadow-card" : "text-muted"
-          }`}
+          className={`min-h-[44px] flex-1 rounded-control px-3 text-sm font-semibold transition-colors ${
+ value === o.value ? "bg-ink font-bold text-paper" : "text-muted"
+ }`}
         >
           {o.label}
         </button>
@@ -182,7 +182,7 @@ export function Stepper({
   label?: string;
 }) {
   return (
-    <div className="glass flex items-center justify-between rounded-tile px-3 py-2">
+    <div className="panel flex items-center justify-between rounded-tile px-3 py-2">
       <button
         type="button"
         onClick={() => onChange(Math.max(min, value - 1))}
@@ -219,8 +219,8 @@ function TickBox({ on, size = "md" }: { on: boolean; size?: "md" | "sm" }) {
     <span
       aria-hidden="true"
       className={`flex shrink-0 items-center justify-center font-extrabold ${dim} ${
-        on ? "bg-green text-card" : "border-[1.5px] border-faint bg-card"
-      }`}
+ on ? "bg-green text-paper" : "border-[1.5px] border-faint bg-card"
+ }`}
     >
       {on ? "✓" : ""}
     </span>
@@ -246,20 +246,20 @@ export function CheckCard({
 }) {
   return (
     <div
-      className={`flex min-h-[58px] items-center gap-2 rounded-[14px] border-2 pr-3 transition-colors ${
-        selected ? "border-green bg-green-soft" : "border-control-border bg-card"
-      }`}
+      className={`flex min-h-[58px] items-center gap-2 rounded-control border-2 pr-3 transition-colors ${
+ selected ? "border-green bg-green-soft" : "border-control-border bg-card"
+ }`}
     >
       <button
         type="button"
         onClick={onToggle}
         aria-pressed={selected}
         disabled={disabled}
-        className="flex min-h-[54px] flex-1 items-center gap-3 rounded-[12px] py-2 pl-3.5 text-left disabled:cursor-default"
+        className="flex min-h-[54px] flex-1 items-center gap-3 rounded-control py-2 pl-3.5 text-left disabled:cursor-default"
       >
         <TickBox on={selected} />
         <span className="min-w-0">
-          <span className="block text-[15px] font-bold text-ink">{label}</span>
+          <span className="block text-sm font-bold text-ink">{label}</span>
           {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
         </span>
       </button>
@@ -271,7 +271,7 @@ export function CheckCard({
 // The dark "MAIN" badge on the main goal.
 export function MainBadge() {
   return (
-    <span className="shrink-0 rounded-mark bg-ink px-2 py-1 text-[10px] font-bold tracking-[0.04em] text-card">
+    <span className="shrink-0 rounded-mark bg-ink px-2 py-1 text-xs font-bold tracking-[0.04em] text-paper">
       MAIN
     </span>
   );
@@ -279,7 +279,7 @@ export function MainBadge() {
 
 // Classes for the "Make main" action (a button in onboarding, a link in profile).
 export const makeMainClass =
-  "inline-flex min-h-[40px] shrink-0 items-center rounded-control px-2 text-xs font-bold text-green underline-offset-2 hover:underline";
+  "inline-flex min-h-[44px] shrink-0 items-center rounded-control px-2 text-xs font-bold text-green underline-offset-2 hover:underline";
 
 // A two-column grid of tick tiles (equipment).
 export function CheckTiles({
@@ -303,9 +303,9 @@ export function CheckTiles({
             type="button"
             onClick={() => onToggle(o.value)}
             aria-pressed={on}
-            className={`flex min-h-[52px] items-center gap-2 rounded-[12px] border px-2.5 text-left text-[13px] font-bold text-ink transition-colors ${
-              on ? "border-green bg-green-soft" : "border-control-border bg-card"
-            }`}
+            className={`flex min-h-[52px] items-center gap-2 rounded-control border px-2.5 text-left text-sm font-bold text-ink transition-colors ${
+ on ? "border-green bg-green-soft" : "border-control-border bg-card"
+ }`}
           >
             <TickBox on={on} size="sm" />
             <span className="min-w-0">{o.label}</span>
@@ -340,9 +340,9 @@ export function ChoiceGrid({
             role="radio"
             aria-checked={on}
             onClick={() => onChange(on ? null : o.value)}
-            className={`flex min-h-[46px] items-center justify-center rounded-[12px] border px-1.5 text-center text-[13px] font-semibold leading-tight transition-colors ${
-              on ? "border-ink bg-ink text-card" : "border-control-border bg-card text-ink"
-            }`}
+            className={`flex min-h-[46px] items-center justify-center rounded-control border px-1.5 text-center text-sm font-semibold leading-tight transition-colors ${
+ on ? "border-ink bg-ink text-paper" : "border-control-border bg-card text-ink"
+ }`}
           >
             {o.label}
           </button>
@@ -355,6 +355,6 @@ export function ChoiceGrid({
 // Soft green info box (plain words, never a warning).
 export function InfoNote({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-[14px] bg-green-soft px-3 py-2.5 text-xs leading-relaxed text-ink">{children}</p>
+    <p className="rounded-control bg-green-soft px-3 py-2.5 text-xs leading-relaxed text-ink">{children}</p>
   );
 }

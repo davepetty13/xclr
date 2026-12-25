@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, localDate, zoneOf, type TzLike } from "@/lib/time";
 import { isInternalPath } from "@/lib/safe-url";
 import type { InboxItem } from "@/components/app/notify-bell";
+export type { InboxItem };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;

@@ -69,13 +69,13 @@ export function WeekPlanCard({
 
   if (note)
     return (
-      <p role="status" className="glass px-4 py-3 text-[13px] text-ink">
+      <p role="status" className="panel p-4 text-sm text-ink">
         {note}
       </p>
     );
 
-  const shell = "coach-card px-4 pb-3.5 pt-4";
-  const kicker = <p className="coach-label text-[11px] font-bold tracking-[0.14em]">YOUR COACH · NEW WEEK</p>;
+  const shell = "coach-card p-4";
+  const kicker = <p className="coach-label text-xs font-semibold">Your coach · new week</p>;
   const errorLine = error ? (
     <p role="alert" className="coach-error mt-2 text-xs font-semibold">
       {error}
@@ -87,7 +87,7 @@ export function WeekPlanCard({
     return (
       <section aria-label={`Week ${week} plan ready`} className={shell}>
         {kicker}
-        <h2 className={`mt-1.5 font-display font-bold leading-tight tracking-[-0.02em] ${big ? "text-2xl" : "text-[21px]"}`}>
+        <h2 className={`mt-1.5 font-display font-bold leading-tight tracking-[-0.02em] ${big ? "text-2xl" : "text-xl"}`}>
           Week {week} plan is ready
         </h2>
         <p className="mt-1.5 text-sm coach-sub">
@@ -102,8 +102,8 @@ export function WeekPlanCard({
             ))}
           </div>
         ) : null}
-        <div className="mt-3 flex gap-2">
-          <Link href="/workout/review" className="btn-on-dark text-[15px]">
+        <div className="mt-4 flex gap-2">
+          <Link href="/workout/review" className="btn-primary flex-1 !px-2">
             See changes
           </Link>
           {big && n ? (
@@ -116,7 +116,7 @@ export function WeekPlanCard({
                   return r.ok ? { ok: true, state: "approved" } : { ok: false, error: r.error };
                 })
               }
-              className="btn-ghost-on-dark text-sm"
+              className="btn-secondary flex-1 !px-2"
             >
               {pending ? "Approving…" : "Approve all"}
             </button>
@@ -129,7 +129,7 @@ export function WeekPlanCard({
 
   if (mode === "manual" && !pending) {
     return (
-      <section aria-label={`Week ${week} plan`} className="glass flex items-center justify-between gap-3 px-4 py-3">
+      <section aria-label={`Week ${week} plan`} className="panel flex items-center justify-between gap-3 p-4">
         <div className="min-w-0">
           <p className="text-sm font-bold text-ink">
             {failed ? `Your coach couldn't build Week ${week} by itself` : `No coach plan for Week ${week} yet`}
@@ -143,7 +143,7 @@ export function WeekPlanCard({
             </p>
           ) : null}
         </div>
-        <button type="button" onClick={() => run(buildMyWeekPlan)} className="btn-primary shrink-0 px-3 text-[13px]">
+        <button type="button" onClick={() => run(buildMyWeekPlan)} className="btn-primary shrink-0 px-3 text-sm">
           {failed ? "Try again" : "Get my plan"}
         </button>
       </section>
@@ -154,7 +154,7 @@ export function WeekPlanCard({
   return (
     <section aria-label={`Building Week ${week} plan`} aria-live="polite" className={shell}>
       {kicker}
-      <h2 className="mt-1.5 font-display text-[21px] font-bold leading-tight tracking-[-0.02em]">
+      <h2 className="mt-1.5 font-display text-xl font-bold leading-tight tracking-[-0.02em]">
         {error ? `Couldn't build your Week ${week} plan` : `Building your Week ${week} plan…`}
       </h2>
       <p className="mt-1.5 text-sm coach-sub">
@@ -163,7 +163,7 @@ export function WeekPlanCard({
           : "Your coach is reading last week's sets, notes and Watch workouts. About a minute — you can leave this screen."}
       </p>
       {error ? (
-        <button type="button" disabled={pending} onClick={() => run(buildMyWeekPlan)} className="btn-on-dark mt-3 text-[15px]">
+        <button type="button" disabled={pending} onClick={() => run(buildMyWeekPlan)} className="btn-primary mt-4">
           {pending ? "Trying…" : "Try again"}
         </button>
       ) : null}

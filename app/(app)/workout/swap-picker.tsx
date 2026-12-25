@@ -163,7 +163,7 @@ export function SwapPicker({
   const all = showTyped
     ? [{ name: typed, category: cat ?? guessCategory(typed), sub: "Use the name you typed", loadType: null, last: lastByLower.get(typed.toLowerCase()) ?? null }, ...list]
     : list;
-  const fieldCls = "field tnum w-full bg-card px-2.5 text-[15px] font-bold outline-none focus:border-green";
+  const fieldCls = "field tnum w-full bg-card px-2.5 text-sm font-bold outline-none focus:border-green";
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -178,7 +178,7 @@ export function SwapPicker({
           maxLength={80}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search or type any exercise"
-          className="min-h-[42px] min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+          className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
         />
       </label>
 
@@ -226,7 +226,7 @@ export function SwapPicker({
           Loading your exercises…
         </p>
       ) : all.length ? (
-        <ul id={listId} className="overflow-hidden rounded-[16px] border border-control-border">
+        <ul id={listId} className="overflow-hidden rounded-tile border border-control-border">
           {all.map((c, i) => option(c, i, all.length))}
         </ul>
       ) : (
@@ -238,15 +238,15 @@ export function SwapPicker({
       {sel ? (
         <>
           <div className="grid grid-cols-3 gap-2">
-            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Sets
               <input value={sets} inputMode="numeric" onChange={(e) => setSets(e.target.value.replace(/[^\d]/g, "").slice(0, 2))} className={fieldCls} />
             </label>
-            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Reps
               <input value={reps} maxLength={20} onChange={(e) => setReps(e.target.value)} className={fieldCls} />
             </label>
-            <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted">
+            <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
               Load ({loadUnitLabel(loadType)})
               <input
                 value={load}
@@ -257,12 +257,12 @@ export function SwapPicker({
               />
             </label>
           </div>
-          <label className="flex items-center gap-2 text-[11px] font-semibold text-muted">
+          <label className="flex items-center gap-2 text-xs font-semibold text-muted">
             Load type
             <select
               value={loadType ?? "none"}
               onChange={(e) => setLoadType(e.target.value as LoadType)}
-              className="field min-h-[40px] min-w-0 flex-1 bg-card text-[13px] font-semibold text-ink"
+              className="field min-h-[44px] min-w-0 flex-1 bg-card text-sm font-semibold text-ink"
             >
               {LOAD_TYPE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -274,13 +274,13 @@ export function SwapPicker({
           <button
             type="button"
             onClick={() => onPick({ name: sel.name, category: sel.category, sets, reps, load, load_type: loadType })}
-            className="btn-primary btn-primary-green w-full text-sm"
+            className="btn-primary w-full text-sm"
           >
             Use {sel.name}
           </button>
         </>
       ) : null}
-      <p className="text-center text-[11px] text-muted">Suggestions come from your exercise list. No AI, no cost.</p>
+      <p className="text-center text-xs text-muted">Suggestions come from your exercise list. No AI, no cost.</p>
     </div>
   );
 }

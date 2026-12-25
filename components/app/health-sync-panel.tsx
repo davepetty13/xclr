@@ -174,20 +174,20 @@ export function HealthSyncPanel({
     <>
       {confirming ? (
         <div role="group" aria-labelledby="sync-confirm-h" className="flex flex-col gap-2 rounded-tile bg-field p-3">
-          <p id="sync-confirm-h" className="text-[13px] font-semibold text-ink">
+          <p id="sync-confirm-h" className="text-sm font-semibold text-ink">
             {confirming === "new"
               ? "Make a new key? The old one stops working right away, so paste the new key into your shortcut after."
               : "Turn off sync? Your shortcut stops working right away. Numbers already synced stay."}
           </p>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={cancelConfirm} className="btn-secondary min-h-10 text-[13px]">
+            <button type="button" onClick={cancelConfirm} className="btn-secondary min-h-[44px] text-sm">
               Keep it
             </button>
             <button
               ref={confirmRef}
               type="button"
               onClick={() => void (confirming === "new" ? newLink() : turnOff())}
-              className={`min-h-10 text-[13px] ${confirming === "off" ? "btn-secondary text-ember-text" : "btn-primary btn-primary-green"}`}
+              className={`min-h-[44px] text-sm ${confirming === "off" ? "btn-secondary text-ember-text" : "btn-primary "}`}
             >
               {confirming === "new" ? "Make a new key" : "Turn off sync"}
             </button>
@@ -234,12 +234,12 @@ export function HealthSyncPanel({
           >
             {busy ? "Making…" : copied === "token" ? "Key copied" : "Copy my key"}
           </button>
-          <a href={SHORTCUT_URL} target="_blank" rel="noreferrer" className="btn-primary btn-primary-green min-h-[46px] text-sm">
+          <a href={SHORTCUT_URL} target="_blank" rel="noreferrer" className="btn-primary min-h-[46px] text-sm">
             Add the shortcut
           </a>
         </div>
         {!token ? (
-          <p className="text-[11px] text-muted">
+          <p className="text-xs text-muted">
             {hasLink
               ? "For safety Xclr shows a key only once. Copy my key makes a new one — the old one stops working."
               : "Copy my key makes your private sync key and copies it."}
@@ -251,17 +251,17 @@ export function HealthSyncPanel({
             <p className="text-xs font-bold text-ink">Your key — shown only now</p>
             <div className="flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all text-xs text-ink">{token}</code>
-              <button type="button" onClick={() => void copyBit("token")} className="btn-secondary min-h-10 shrink-0 px-3 text-xs">
+              <button type="button" onClick={() => void copyBit("token")} className="btn-secondary min-h-[44px] shrink-0 px-3 text-xs">
                 {copied === "token" ? "Copied" : "Copy key"}
               </button>
             </div>
             <div className="flex items-center gap-2">
               <code className="min-w-0 flex-1 break-all text-xs text-muted">{endpoint}</code>
-              <button type="button" onClick={() => void copyBit("url")} className="btn-secondary min-h-10 shrink-0 px-3 text-xs">
+              <button type="button" onClick={() => void copyBit("url")} className="btn-secondary min-h-[44px] shrink-0 px-3 text-xs">
                 {copied === "url" ? "Copied" : "Copy URL"}
               </button>
             </div>
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               Paste the key when the Xclr shortcut asks. The URL is only for building it by hand or Android. Xclr
               can&apos;t show this key again.
             </p>
@@ -273,30 +273,30 @@ export function HealthSyncPanel({
 
       <section aria-labelledby="garmin-h" className="glass flex flex-col gap-1.5 px-[15px] py-[13px]">
         <div className="flex items-center gap-2">
-          <span aria-hidden="true" className="flex h-[30px] w-[30px] items-center justify-center rounded-lg bg-ink text-[13px] font-extrabold text-card">
+          <span aria-hidden="true" className="flex h-[30px] w-[30px] items-center justify-center rounded-control bg-ink text-xs font-extrabold text-card">
             G
           </span>
-          <h2 id="garmin-h" className="text-[15px] font-bold text-ink">
+          <h2 id="garmin-h" className="text-sm font-bold text-ink">
             Wear a Garmin?
           </h2>
         </div>
-        <p className="text-[13px] leading-[1.45] text-band-secondary">
+        <p className="text-xs leading-[1.45] text-muted">
           Do this once first: open <strong>Garmin Connect</strong> → <strong>More</strong> → <strong>Settings</strong> →{" "}
           <strong>Connected Apps</strong> → <strong>Apple Health</strong>, and turn everything on. Garmin then fills
           Apple Health, and the Xclr shortcut picks it up.
         </p>
-        <p className="text-[11px] text-muted">Menu names can differ slightly by app version.</p>
+        <p className="text-xs text-muted">Menu names can differ slightly by app version.</p>
       </section>
 
       <section aria-labelledby="auto-h" className="glass flex flex-col gap-1.5 px-[15px] py-[13px]">
         <h2 id="auto-h" className="text-xs font-bold text-muted">
           Make it run on its own
         </h2>
-        <p className="text-[13px] text-band-secondary">
+        <p className="text-xs text-muted">
           Shortcuts → <strong>Automation</strong> → <strong>+</strong> · each set to <strong>Run Immediately</strong> →{" "}
           <em>Xclr Sync</em> (turn off <em>Notify When Run</em>):
         </p>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-[13px] leading-normal text-band-secondary">
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-xs leading-normal text-muted">
           <li>
             <strong>App</strong> → Messenger or Instagram → <em>Is Opened</em>. Syncs whenever your phone is unlocked.
           </li>
@@ -328,7 +328,7 @@ export function HealthSyncPanel({
               />
               <span className="flex-1 py-1.5">
                 <span className="block text-sm font-semibold text-ink">{row.title}</span>
-                <span className="block text-[11px] text-muted">{row.hint}</span>
+                <span className="block text-xs text-muted">{row.hint}</span>
               </span>
             </label>
           );
@@ -342,7 +342,7 @@ export function HealthSyncPanel({
           />
           <span className="flex-1 py-1.5">
             <span className="block text-sm font-semibold text-ink">Share with my coach</span>
-            <span className="block text-[11px] text-muted">
+            <span className="block text-xs text-muted">
               Weekly steps, burn, sleep and Watch workouts go into your weekly review. Resting heart rate never does.
             </span>
           </span>
@@ -362,9 +362,9 @@ export function HealthSyncPanel({
             return (
               <span
                 key={t.label}
-                className={`tnum inline-flex min-h-9 items-center rounded-lg px-2.5 text-[13px] ${
-                  done ? "bg-green-soft font-bold text-green" : "bg-segment font-semibold text-muted"
-                }`}
+                className={`tnum inline-flex min-h-[44px] items-center rounded-control px-2.5 text-sm ${
+ done ? "bg-green-soft font-bold text-green" : "bg-segment font-semibold text-muted"
+ }`}
               >
                 {t.label}
                 {done ? " ✓" : ""}
@@ -376,7 +376,7 @@ export function HealthSyncPanel({
           Same shortcut, three automations. Syncing more often is fine — numbers update, never double.
         </p>
 
-        <p className="text-[11px] text-muted">
+        <p className="text-xs text-muted">
           {hasLink
             ? "You have a key set up. For safety Xclr only shows it once. "
             : "The link is private to you. "}
@@ -384,7 +384,7 @@ export function HealthSyncPanel({
           <button
             type="button"
             onClick={(e) => requestNewLink(e.currentTarget, "manage")}
-            className="min-h-10 font-semibold text-ink underline"
+            className="min-h-[44px] font-semibold text-ink underline"
           >
             Make a new key
           </button>{" "}
@@ -395,7 +395,7 @@ export function HealthSyncPanel({
             type="button"
             onClick={(e) => ask("off", e.currentTarget, "manage")}
             disabled={busy}
-            className="btn-secondary self-start text-[13px] text-ember-text"
+            className="btn-secondary self-start text-sm text-ember-text"
           >
             Turn off sync
           </button>
@@ -406,8 +406,8 @@ export function HealthSyncPanel({
       <ShortcutSteps endpoint={endpoint} />
 
       <details className="glass px-3.5 py-3">
-        <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-ink">Using Android?</summary>
-        <div className="flex flex-col gap-2 pb-1 text-[13px] leading-relaxed text-ink">
+        <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-bold text-ink">Using Android?</summary>
+        <div className="flex flex-col gap-2 pb-1 text-xs leading-relaxed text-ink">
           <p>
             Android phones keep Watch and phone data in <strong>Health Connect</strong>. Any app that can read Health
             Connect and send it to a web link works with the same sync link — no Google Fit needed (Google is
@@ -429,8 +429,8 @@ export function HealthSyncPanel({
 function ShortcutSteps({ endpoint }: { endpoint: string }) {
   return (
     <details id="shortcut-steps" className="glass px-3.5 py-3">
-      <summary className="min-h-10 cursor-pointer py-2 text-sm font-bold text-ink">Build the shortcut by hand</summary>
-      <div className="flex flex-col gap-3 pt-1 text-[13px] leading-relaxed text-ink">
+      <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-bold text-ink">Build the shortcut by hand</summary>
+      <div className="flex flex-col gap-3 pt-1 text-xs leading-relaxed text-ink">
       <div>
         <p className="text-xs font-bold text-muted">1 · Build the shortcut (once)</p>
         <p className="mt-1">
@@ -474,14 +474,14 @@ function ShortcutSteps({ endpoint }: { endpoint: string }) {
           <li>
             <strong>Get Contents of URL</strong> → <code className="break-all text-xs">{endpoint}</code>. Tap <em>Show More</em>: Method <em>POST</em>;
             Headers: add <em>Authorization</em> = the word <em>Bearer</em>, a space, then your key; Request Body <em>JSON</em> with:
-            <code className="mt-1 block whitespace-pre-wrap rounded-lg bg-field p-2 text-xs">
+            <code className="mt-1 block whitespace-pre-wrap rounded-control bg-field p-2 text-xs">
               {`date = Today
 steps = Steps
 active_kcal = Active
 resting_hr = Resting
 sleep_seconds = Sleep
 weight_kg = Weight
-workouts = Workouts   (type: Array)`}
+workouts = Workouts (type: Array)`}
             </code>
           </li>
         </ol>
@@ -509,7 +509,7 @@ workouts = Workouts   (type: Array)`}
         </ol>
       </div>
 
-      <p className="rounded-lg bg-amber-soft p-2.5 text-xs text-amber-text">
+      <p className="rounded-control bg-amber-soft p-2.5 text-xs text-amber-text">
         Heads up: iPhone keeps Health data locked while the phone is locked. If an automation runs while your iPhone is
         locked, that sync may send nothing. The next one after you unlock catches up, which is why three a day helps.
       </p>

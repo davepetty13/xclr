@@ -7,6 +7,7 @@ import type { Notebook, NotebookInjury } from "@/lib/coach-notebook";
 import { AVOID_TEXT } from "@/lib/coach-notebook";
 import { addNote, answerInjuryCheck, editNote, removeHealthItem, removeNote } from "@/app/(app)/profile/notebook/actions";
 import { askCoachAgain, updateInjury } from "@/app/(app)/workout/plan-actions";
+import { Chevron, LinkRow, RowText } from "@/components/app/ui";
 import { InjuryPrompt } from "@/components/app/injury-prompt";
 import { guessInjury } from "@/lib/injury";
 import { addDays } from "@/lib/time";
@@ -49,11 +50,11 @@ function ErrorLine({ error }: { error: string | null }) {
 
 function SectionHead({ id, title, hint }: { id: string; title: string; hint?: string }) {
   return (
-    <div className="px-1 pt-2">
-      <h2 id={id} className="text-xs font-bold text-muted">
+    <div className="pt-2">
+      <h2 id={id} className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
         {title}
       </h2>
-      {hint ? <p className="text-[11px] text-muted">{hint}</p> : null}
+      {hint ? <p className="text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }
@@ -88,17 +89,17 @@ function InjuryRow({ inj, today }: { inj: NotebookInjury; today: string }) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-bold text-ink">{inj.title}</p>
-          <p className="text-[13px] text-muted">
+          <p className="text-xs text-muted">
             {inj.since ? `Since ${pretty(inj.since)} · until ` : "Until "}
             {pretty(inj.until)}
             {inj.checkAnswer === "extend" ? " (extended)" : ""}
           </p>
           {inj.avoid.length ? (
-            <p className="text-[13px] font-semibold text-ink">
+            <p className="text-sm font-semibold text-ink">
               {inj.avoid.map((a) => AVOID_TEXT[a] ?? a).join(" · ").replace(/^./, (c) => c.toUpperCase())}
             </p>
           ) : null}
-          {inj.notes ? <p className="text-xs italic text-muted">“{inj.notes}”</p> : null}
+          {inj.notes ? <p className="text-xs text-muted">“{inj.notes}”</p> : null}
         </div>
         <span className="mark mark-neutral shrink-0">Injury</span>
       </div>
@@ -150,7 +151,7 @@ function HealthRow({ item }: { item: { id: string; title: string; notes: string 
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-bold text-ink">{item.title}</p>
-          {item.notes ? <p className="text-[13px] text-muted">{item.notes}</p> : null}
+          {item.notes ? <p className="text-xs text-muted">{item.notes}</p> : null}
         </div>
         <ConfirmRemove pending={pending} onRemove={() => run(() => removeHealthItem(item.id))} />
       </div>
@@ -198,8 +199,8 @@ function NoteForm({
         More detail (optional)
         <input value={detail} maxLength={300} onChange={(e) => setDetail(e.target.value)} className="field text-sm font-normal" />
       </label>
-      <p className="text-[11px] text-muted">Injuries and health go under Injuries &amp; limits, they need health info turned on.</p>
-      <label className="flex min-h-[44px] items-center gap-2 text-[13px] text-ink">
+      <p className="text-xs text-muted">Injuries and health go under Injuries &amp; limits, they need health info turned on.</p>
+      <label className="flex min-h-[44px] items-center gap-2 text-xs text-ink">
         <input type="checkbox" checked={hasEnd} onChange={(e) => setHasEnd(e.target.checked)} className="h-5 w-5 accent-green" />
         Only until a date
       </label>
@@ -241,8 +242,8 @@ function NoteItem({ kind, note, today }: { kind: "preference" | "life"; note: No
   return (
     <li className="flex flex-col gap-1.5 border-b border-hairline py-3 last:border-b-0">
       <p className="text-sm font-bold text-ink">{note.title}</p>
-      {note.detail ? <p className="text-[13px] text-muted">{note.detail}</p> : null}
-      {note.until ? <p className="text-[13px] text-muted">Until {pretty(note.until)}</p> : null}
+      {note.detail ? <p className="text-xs text-muted">{note.detail}</p> : null}
+      {note.until ? <p className="text-xs text-muted">Until {pretty(note.until)}</p> : null}
       <div className="flex gap-2">
         <button type="button" disabled={pending} className="btn-secondary text-sm" onClick={() => setEditing(true)}>
           Edit
@@ -283,12 +284,12 @@ function NoteSection({
             ))}
           </ul>
         ) : !adding ? (
-          <p className="py-3 text-[13px] text-muted">{empty}</p>
+          <p className="py-3 text-xs text-muted">{empty}</p>
         ) : null}
         {adding ? (
           <NoteForm kind={kind} today={today} onDone={() => setAdding(false)} />
         ) : (
-          <button type="button" className="my-1 min-h-[44px] text-left text-sm font-bold text-ink" onClick={() => setAdding(true)}>
+          <button type="button" className="my-1 btn-text text-sm" onClick={() => setAdding(true)}>
             + Add
           </button>
         )}
@@ -315,10 +316,10 @@ export function NotebookView({
         <SectionHead id="nb-inj" title="Injuries & limits" hint="Hard limits. Every plan leaves these out until the date." />
         <div className="glass px-4 py-1">
           {!nb.consent ? (
-            <p className="py-3 text-[13px] text-muted">
+            <p className="py-3 text-xs text-muted">
               Health info is off. Saving an injury asks first; you can also turn it on in{" "}
-              <Link href="/profile" className="font-semibold text-ink underline">
-                Profile
+              <Link href="/profile/health" className="font-semibold text-ink underline">
+                You → Health and injuries
               </Link>
               .
             </p>
@@ -329,7 +330,7 @@ export function NotebookView({
               ))}
             </ul>
           ) : !addingInjury ? (
-            <p className="py-3 text-[13px] text-muted">Nothing right now.</p>
+            <p className="py-3 text-xs text-muted">Nothing right now.</p>
           ) : null}
           {nb.ended.length && nb.consent ? (
             <p className="border-t border-hairline py-2 text-xs text-muted">
@@ -347,7 +348,7 @@ export function NotebookView({
               />
             </div>
           ) : (
-            <button type="button" className="my-1 min-h-[44px] text-left text-sm font-bold text-ink" onClick={() => setAddingInjury(true)}>
+            <button type="button" className="my-1 btn-text text-sm" onClick={() => setAddingInjury(true)}>
               + Add an injury
             </button>
           )}
@@ -356,7 +357,7 @@ export function NotebookView({
 
       {nb.consent ? (
         <section aria-labelledby="nb-health" className="flex flex-col gap-2">
-          <SectionHead id="nb-health" title="Health" hint="Ongoing. Add or edit these in Profile → Health." />
+          <SectionHead id="nb-health" title="Health" hint="Ongoing. Add or edit these in You → Health and injuries." />
           <div className="glass px-4 py-1">
             {nb.health.length ? (
               <ul>
@@ -365,7 +366,7 @@ export function NotebookView({
                 ))}
               </ul>
             ) : (
-              <p className="py-3 text-[13px] text-muted">Nothing saved.</p>
+              <p className="py-3 text-xs text-muted">Nothing saved.</p>
             )}
           </div>
         </section>
@@ -389,8 +390,8 @@ export function NotebookView({
         today={today}
         empty="e.g. “Travelling Jan 5–12, hotel gym only”, “New baby, short sessions”."
       />
-      <p className="px-1 text-[11px] text-muted">
-        Only you and your coach see this. Nothing is added without your tap. Your coach plans around injuries and doesn&apos;t diagnose — if it gets worse, see a doctor or physio.
+      <p className="text-xs text-muted">
+        Only you and your coach see this. Nothing is added without your tap. Your coach plans around injuries and doesn&apos;t diagnose, so if it gets worse, see a doctor or physio.
       </p>
     </div>
   );
@@ -441,11 +442,11 @@ export function InjuryNoteSuggestion({
     );
   }
   return (
-    <section aria-label="Save an old note to your coach notebook" className="glass flex flex-col gap-2 px-4 py-3">
-      <p className="text-[13px] text-ink">
+    <section aria-label="Save an old note to your coach notebook" className="panel flex flex-col gap-3 p-4">
+      <p className="text-xs text-ink">
         <span className="font-bold">Your note from {pretty(suggestion.date)}:</span> <span className="italic text-muted">“{suggestion.note}”</span>
       </p>
-      <p className="text-[13px] text-muted">Save it to your coach notebook so every plan works around it?</p>
+      <p className="text-xs text-muted">Save it to your coach notebook so every plan works around it?</p>
       <div className="flex gap-2">
         <button type="button" className="btn-primary text-sm" onClick={() => setOpen(true)}>
           Save to notebook
@@ -468,14 +469,14 @@ export function InjuryCheckCard({ inj }: { inj: { id: string; title: string; unt
   }, [done]);
   if (done)
     return (
-      <p role="status" tabIndex={-1} ref={doneRef} className="rounded-card bg-green-soft px-4 py-3 text-[13px] font-semibold text-ink">
+      <p role="status" tabIndex={-1} ref={doneRef} className="rounded-card bg-green-soft px-4 py-3 text-sm font-semibold text-ink">
         {done}
       </p>
     );
   return (
-    <section aria-label={`How does it feel: ${inj.title}?`} className="glass flex flex-col gap-2 px-4 py-3">
+    <section aria-label={`How does it feel: ${inj.title}?`} className="panel flex flex-col gap-3 p-4">
       <p className="text-sm font-bold text-ink">How does it feel: {inj.title}?</p>
-      <p className="text-[13px] text-muted">
+      <p className="text-xs text-muted">
         It was in your notebook until {pretty(inj.until)}. Your answer shapes next week&apos;s plan.
       </p>
       <div className="flex flex-col gap-2">
@@ -542,29 +543,23 @@ export function CoachNotebookRow({
   }, [confirming]);
   const sessions = `${doneCount} session${doneCount === 1 ? "" : "s"}`;
   return (
-    <section aria-label="Your coach notebook" className="glass flex flex-col gap-2 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-ink">Coach notebook</p>
-          <p className="text-xs text-muted">
-            {saved ? `${saved} thing${saved === 1 ? "" : "s"} your coach always plans around.` : "Injuries, preferences and life stuff your coach always plans around."}
-          </p>
-        </div>
-        <Link href="/profile/notebook" className="btn-secondary shrink-0 px-3 text-[13px]">
-          Open
-        </Link>
-      </div>
+    <section aria-label="Your coach" className="rows">
+      <LinkRow
+        href="/profile/notebook"
+        title="Coach notebook"
+        hint={saved ? `${saved} thing${saved === 1 ? "" : "s"} your coach always plans around` : "Injuries, preferences and life stuff"}
+      />
       {showDone ? (
-        <p role="status" tabIndex={-1} ref={doneRef} className="text-xs font-semibold text-ink">
-          Done — check the plan card above to see what changed.
+        <p role="status" tabIndex={-1} ref={doneRef} className="border-t border-hairline py-3 text-sm font-semibold text-ink">
+          Done. Check the plan card at the top to see what changed.
         </p>
       ) : canAsk ? (
         confirming || pending ? (
-          <div className="flex flex-col gap-2 border-t border-hairline pt-2">
+          <div className="panel my-2 flex flex-col gap-3 p-4">
             <p tabIndex={-1} ref={titleRef} className="text-sm font-bold text-ink">
               Ask the coach again
             </p>
-            <p className="text-[13px] leading-snug text-muted">
+            <p className="text-xs leading-snug text-muted">
               {lastDay ? (
                 <>
                   This week ({thisRange}) ends <b className="text-ink">today</b>, so your coach plans{" "}
@@ -600,8 +595,14 @@ export function CoachNotebookRow({
             ) : null}
           </div>
         ) : (
-          <button ref={triggerRef} type="button" onClick={() => setConfirming(true)} className="btn-secondary w-full text-sm">
-            {lastDay ? `Plan next week (${nextRange}) now` : `Ask the coach again for Week ${week}`}
+          <button ref={triggerRef} type="button" onClick={() => setConfirming(true)} className="row">
+            <RowText
+              title={lastDay ? "Plan next week now" : "Ask the coach again"}
+              hint={lastDay ? nextRange : `Redo the plan for Week ${week}`}
+            />
+            <span className="text-muted">
+          <Chevron />
+        </span>
           </button>
         )
       ) : null}

@@ -20,28 +20,28 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="glass w-full max-w-sm p-8">
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+    <main className="flex min-h-[calc(100dvh-env(safe-area-inset-top))] items-center justify-center px-[22px]">
+      <div className="w-full max-w-sm">
+        <p className="text-base text-muted">
           Welcome to
         </p>
-        <h1 className="mt-1 font-display text-5xl font-bold tracking-[-0.02em] text-ink">
+        <h1 className="mt-1 font-display text-hero font-bold tracking-[-0.02em] text-ink">
           Xclr
         </h1>
-        <p className="mt-3 text-sm font-medium text-muted">
-          Your health, one place. Food, workouts, sleep — with a coach who
+        <p className="mt-3 text-base text-muted">
+          Your health, one place. Food, workouts and sleep, with a coach who
           remembers.
         </p>
         <button
           onClick={signInWithGoogle}
           disabled={busy}
-          className="btn-primary mt-8 w-full text-sm"
+          className="btn-primary btn-lg mt-8 w-full"
         >
           {busy ? "Redirecting…" : "Continue with Google"}
         </button>
-        <p className="mt-4 text-center text-[13px] text-muted">
+        <p className="mt-4 text-center text-xs text-muted">
           New here?{" "}
-          <Link href="/guide" className="inline-flex min-h-[40px] items-center font-semibold text-ink underline">
+          <Link href="/guide" className="inline-flex min-h-[44px] items-center font-semibold text-ink underline">
             How to get started
           </Link>
         </p>

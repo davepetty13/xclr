@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { stillWaiting } from "@/lib/pending-plan";
 import { AI_BUDGET_SECONDS } from "@/lib/anthropic";
 import { deadlineAfter } from "@/lib/ai-call";
 import { getActiveProgram, getWeekStatus, weekEndFor } from "@/lib/programs";
@@ -79,7 +80,8 @@ export async function startNewWeek(mode: "repeat" | "fresh"): Promise<NewWeekRes
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id)
     .eq("program_id", program.id)
-    .eq("status", "pending");
+    .eq("status", "pending")
+    .or(stillWaiting());
 
   return { ok: true, week: r.week, hasProposal: (count ?? 0) > 0, reviewFrom: r.previousStart };
 }

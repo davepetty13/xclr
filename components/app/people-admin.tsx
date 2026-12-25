@@ -88,13 +88,13 @@ export function PeopleAdmin({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={full}
-            className="field min-w-0 flex-1 bg-card text-[15px]"
+            className="field min-w-0 flex-1 bg-card text-sm"
           />
-          <button type="submit" disabled={busy || full || !email.trim()} className="btn-primary btn-primary-green text-sm">
+          <button type="submit" disabled={busy || full || !email.trim()} className="btn-primary text-sm">
             {busy ? "Adding…" : "Invite"}
           </button>
         </div>
-        <p className="text-[11px] text-muted">
+        <p className="text-xs text-muted">
           {full
             ? "Xclr is full. Remove someone to invite another person."
             : (
@@ -128,13 +128,13 @@ export function PeopleAdmin({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-sm font-semibold text-ink">{p.name}</span>
-                  <span className={`mark ${MARK[p.status].cls} whitespace-nowrap !text-[10px]`}>{MARK[p.status].label}</span>
+                  <span className={`mark ${MARK[p.status].cls} whitespace-nowrap !text-xs`}>{MARK[p.status].label}</span>
                 </div>
-                <p className="truncate text-[11px] text-muted">{p.isYou ? "you · owner" : p.email}</p>
+                <p className="truncate text-xs text-muted">{p.isYou ? "you · owner" : p.email}</p>
               </div>
               <div className="shrink-0 text-right">
                 <p className="tnum font-display text-sm font-bold text-ink">{p.spend == null ? "—" : `$${p.spend.toFixed(2)}`}</p>
-                <p className="text-[10px] text-muted">this month</p>
+                <p className="text-xs text-muted">this month</p>
               </div>
               <button
                 type="button"
@@ -143,7 +143,7 @@ export function PeopleAdmin({
                   openerRef.current = e.currentTarget;
                   setOpen(p);
                 }}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control border border-control-border bg-card text-ink"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control border border-control-border bg-card text-ink"
               >
                 ⋯
               </button>
@@ -152,7 +152,7 @@ export function PeopleAdmin({
         </ul>
       </section>
 
-      <p className="px-1 text-xs text-muted">
+      <p className="text-xs text-muted">
         New invites get {money(defaultLimit)} of AI a month. ⋯ lets you change one person&apos;s limit, pause them, or remove
         them (their data is deleted).
       </p>
@@ -267,7 +267,7 @@ function PersonSheet({
                   type="button"
                   disabled={busy || Number(limit) === person.limit}
                   onClick={() => void act(() => setMemberLimit(person.email, Number(limit)))}
-                  className="btn-primary btn-primary-green text-sm"
+                  className="btn-primary text-sm"
                 >
                   Save
                 </button>
@@ -282,7 +282,7 @@ function PersonSheet({
             >
               {person.status === "paused" ? "Resume" : "Pause"}
             </button>
-            <p className="-mt-1.5 text-[11px] text-muted">
+            <p className="-mt-1.5 text-xs text-muted">
               {person.status === "paused"
                 ? "Resuming lets them open Xclr again. Their data was kept."
                 : "Paused people can't open Xclr. Their data is kept."}
@@ -299,7 +299,7 @@ function PersonSheet({
               </button>
             ) : (
               <div role="group" aria-labelledby="remove-h" className="flex flex-col gap-2 rounded-tile bg-field p-3">
-                <p id="remove-h" className="text-[13px] font-semibold text-ink">
+                <p id="remove-h" className="text-sm font-semibold text-ink">
                   Remove {person.name}? Their account and everything they logged is deleted for good, and they&apos;re
                   taken off the invite list.
                 </p>
@@ -316,14 +316,14 @@ function PersonSheet({
                   />
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setRemoving(false)} disabled={busy} className="btn-secondary min-h-10 text-[13px]">
+                  <button type="button" onClick={() => setRemoving(false)} disabled={busy} className="btn-secondary min-h-[44px] text-sm">
                     Keep them
                   </button>
                   <button
                     type="button"
                     disabled={busy || confirm.trim() !== "REMOVE"}
                     onClick={() => void act(() => removeMember(person.email, confirm))}
-                    className="btn-primary min-h-10 text-[13px]"
+                    className="btn-primary min-h-[44px] text-sm"
                   >
                     {busy ? "Removing…" : "Remove for good"}
                   </button>

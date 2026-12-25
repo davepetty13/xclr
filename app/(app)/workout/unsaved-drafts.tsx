@@ -20,7 +20,7 @@ export function UnsavedDrafts({ userId, currentDayId, days }: { userId: string; 
         if (!raw) continue;
         const draft = JSON.parse(raw) as { cells?: Record<string, { load?: string; reps?: string; rpe?: string }>; note?: string };
         const hasSets = Object.values(draft.cells ?? {}).some(
-          (c) => (c.reps ?? "").trim() !== "" || (c.rpe ?? "").trim() !== ""
+          (c) => [c.load, c.reps, c.rpe].some((v) => (v ?? "").trim() !== "")
         );
         if (hasSets || (draft.note ?? "").trim()) found.push(d);
       } catch {
@@ -41,17 +41,17 @@ export function UnsavedDrafts({ userId, currentDayId, days }: { userId: string; 
 
   if (!pending.length) return null;
   return (
-    <section aria-label="Unsaved workouts" className="glass flex flex-col gap-2 px-4 py-3.5">
+    <section aria-label="Unsaved workouts" className="panel flex flex-col gap-3 p-4">
       {pending.map((d) => (
-        <div key={d.id} className="flex items-center justify-between gap-3">
+        <div key={d.id} className="flex flex-col gap-2">
           <p className="min-w-0 text-sm text-ink">
             <span className="font-bold">Unsaved sets</span> on {d.name}
           </p>
-          <div className="flex shrink-0 gap-2">
-            <button type="button" onClick={() => discard(d.id)} className="btn-secondary px-3 text-[13px]">
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => discard(d.id)} className="btn-secondary px-3 text-sm">
               Discard
             </button>
-            <Link href={`/workout?day=${d.id}`} className="btn-primary btn-primary-green px-3 text-[13px]">
+            <Link href={`/workout?day=${d.id}`} className="btn-primary px-3 text-sm">
               Continue
             </Link>
           </div>

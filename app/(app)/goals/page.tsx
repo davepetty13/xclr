@@ -3,7 +3,9 @@ import { kgToLbs } from "@/lib/units";
 import { ALL_ACTIVITY, PRIMARY_GOALS } from "@/lib/onboarding-options";
 import { goalsFromProfile } from "@/lib/onboarding";
 import Link from "next/link";
-import { UnitToggle } from "@/components/app/goals-panel";
+import { ScreenHeader } from "@/components/app/top-actions";
+import { StatRow } from "@/components/app/sub-page";
+import { Ring } from "@/components/app/ui";
 import { AiUsageCard } from "@/components/app/ai-usage-card";
 import { getCurrentUser } from "@/lib/session";
 import { OWNER_USER_ID } from "@/lib/owner";
@@ -36,108 +38,95 @@ export default async function GoalsPage() {
     .map((g) => PRIMARY_GOALS.find((o) => o.value === g)?.label ?? g);
   const goalWeight =
     profile?.goal_weight_kg != null ? Number(profile.goal_weight_kg) : null;
-  const goalWeightDisplay =
-    goalWeight == null
-      ? "—"
-      : unit === "lbs"
-        ? `${kgToLbs(goalWeight).toFixed(1)} lbs`
-        : `${goalWeight.toFixed(1)} kg`;
 
-  const { data: latest } = await supabase
-    .from("weights")
-    .select("kg")
-    .eq("user_id", user.id)
-    .order("measured_on", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const w = () => supabase.from("weights").select("kg").eq("user_id", user.id);
+  const [{ data: latest }, { data: top }, { data: low }] = await Promise.all([
+    w().order("measured_on", { ascending: false }).limit(1).maybeSingle(),
+    w().order("kg", { ascending: false }).limit(1).maybeSingle(),
+    w().order("kg", { ascending: true }).limit(1).maybeSingle(),
+  ]);
   const nowKg = latest?.kg != null ? Number(latest.kg) : null;
-  const show = (kg: number | null) =>
-    kg == null ? "—" : (unit === "lbs" ? kgToLbs(kg) : kg).toFixed(2);
+  const show = (kg: number) => String(Math.round((unit === "lbs" ? kgToLbs(kg) : kg) * 10) / 10);
+  // Which way the goal goes: the main goal says it; otherwise the numbers do.
+  // The ring runs from your highest (going down) or lowest (going up) weight to
+  // the goal. Already past it = reached, never "to go".
+  const down =
+    profile?.primary_goal === "lose_fat" ? true : profile?.primary_goal === "build_muscle" ? false : nowKg != null && goalWeight != null && nowKg > goalWeight;
+  const from = down ? (top?.kg != null ? Number(top.kg) : null) : low?.kg != null ? Number(low.kg) : null;
+  const reached = nowKg != null && goalWeight != null && (down ? nowKg <= goalWeight : nowKg >= goalWeight);
   const toGo = nowKg != null && goalWeight != null ? Math.abs(nowKg - goalWeight) : null;
+  const pct =
+    toGo == null ? null : reached ? 1 : from != null && nowKg != null && goalWeight != null && from !== goalWeight ? Math.min(1, Math.max(0, (from - nowKg) / (from - goalWeight))) : null;
 
   const targets: { label: string; value: string }[] = [
-    { label: "Primary goal", value: goalLabel },
-    { label: "Daily calories", value: `${(Number(profile?.daily_calorie_target) || 2200).toLocaleString("en-US")} kcal` },
+    { label: "Main goal", value: goalLabel },
+    ...(alsoLabels.length ? [{ label: "Also", value: alsoLabels.join(", ") }] : []),
+    { label: "Calories", value: (Number(profile?.daily_calorie_target) || 2200).toLocaleString("en-US") },
     { label: "Protein", value: `${Number(profile?.daily_protein_target) || 150} g` },
-    { label: "Goal weight", value: goalWeightDisplay },
-    { label: "Daily steps", value: (Number(profile?.daily_step_target) || 8000).toLocaleString("en-US") },
+    { label: "Steps", value: (Number(profile?.daily_step_target) || 8000).toLocaleString("en-US") },
+    ...(sportLabels.length ? [{ label: "Sports", value: sportLabels.join(", ") }] : []),
   ];
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-5">
-      <header className="flex items-start justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">Goals</h1>
-          <p className="mt-0.5 text-xs text-muted">
-            {[goalLabel, alsoLabels.length ? `also ${alsoLabels.join(", ")}` : "", sportLabels.join(", ")]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <Link href="/profile" className="btn-secondary px-3 text-[13px]">
-            Profile
-          </Link>
-          <Link href="/goals/change" className="btn-primary px-3 text-[13px]">
-            Change goal
-          </Link>
-        </div>
-      </header>
+    <main className="flex flex-col gap-4 px-[22px] pb-8 pt-3.5">
+      <ScreenHeader title="Goals" />
 
-      {/* The one top band: where your weight is vs the goal */}
-      <section aria-label="Weight goal" className="band grid grid-cols-3">
-        <div className="band-edge px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Now</p>
-          <p className="tnum font-display text-[19px] font-bold">
-            {show(nowKg)}
-            {nowKg != null ? <span className="text-xs text-band-secondary"> {unit}</span> : null}
+      <section aria-label="Weight goal" className="flex flex-col gap-4">
+        {toGo != null ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="tnum font-display text-hero font-bold tracking-[-0.03em] text-ink">{show(reached && nowKg != null ? nowKg : toGo)}</p>
+              <p className="text-base text-muted">{reached ? `${unit} now, goal reached` : `${unit} to go`}</p>
+            </div>
+            {pct != null ? (
+              <Ring arcs={[{ pct, color: "green" }]} label={`${Math.round(pct * 100)}% of the way to your goal weight`}>
+                {Math.round(pct * 100)}%
+              </Ring>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-base text-muted">
+            {goalWeight == null
+              ? "No goal weight set. Add one in Change goal if you want to track it."
+              : "Tell your coach your weight to see how far you have to go."}
           </p>
-        </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">Goal</p>
-          <p className="tnum font-display text-[19px] font-bold">
-            {show(goalWeight)}
-            {goalWeight != null ? <span className="text-xs text-band-secondary"> {unit}</span> : null}
-          </p>
-        </div>
-        <div className="border-l border-band-hairline px-3.5 py-3">
-          <p className="text-[11px] text-band-label">To go</p>
-          <p className="tnum font-display text-[19px] font-bold text-green-on-dark">
-            {show(toGo)}
-            {toGo != null ? <span className="text-xs text-band-secondary"> {unit}</span> : null}
-          </p>
-        </div>
+        )}
+        <StatRow
+          label="Weights"
+          items={[
+            { k: "Now", v: nowKg != null ? `${show(nowKg)} ${unit}` : "—" },
+            { k: "Goal", v: goalWeight != null ? `${show(goalWeight)} ${unit}` : "—" },
+            ...(from != null ? [{ k: down ? "Highest" : "Lowest", v: `${show(from)} ${unit}` }] : []),
+          ]}
+        />
       </section>
 
-      <section aria-label="Targets" className="glass px-3.5 py-0.5">
+      <Link href="/goals/change" className="btn-primary btn-lg w-full">
+        Change goal
+      </Link>
+
+      <section aria-labelledby="targets-h">
+        <h2 id="targets-h" className="text-xs font-semibold text-muted">
+          Your targets
+        </h2>
         <dl>
           {targets.map((t) => (
-            <div
-              key={t.label}
-              className="flex min-h-[46px] items-center justify-between gap-3 border-b border-hairline"
-            >
-              <dt className="text-sm text-ink">{t.label}</dt>
-              <dd className="tnum font-display text-sm font-bold text-ink">{t.value}</dd>
+            <div key={t.label} className="flex min-h-[56px] items-center justify-between gap-6 border-t border-hairline py-2 first:border-t-0">
+              <dt className="shrink-0 text-base font-semibold text-ink">{t.label}</dt>
+              <dd
+                className={`tnum text-right ${
+                  t.label === "Also" || t.label === "Sports" ? "text-sm text-muted" : "font-display text-base font-bold text-ink"
+                }`}
+              >
+                {t.value}
+              </dd>
             </div>
           ))}
         </dl>
-        <div className="flex min-h-[52px] items-center justify-between gap-3">
-          <span className="text-sm text-ink">
-            Units
-            <span className="block text-[11px] text-muted">Display only. Xclr stores kg.</span>
-          </span>
-          <UnitToggle unit={unit} />
-        </div>
       </section>
 
       {/* Everyone sees their own usage; only the owner sees it in dollars. */}
       <AiUsageCard supabase={supabase} userId={user.id} showCost={user.id === OWNER_USER_ID} />
-
-      <form action="/auth/signout" method="post" className="mt-1">
-        <button type="submit" className="btn-secondary w-full text-sm">
-          Sign out
-        </button>
-      </form>
     </main>
   );
 }

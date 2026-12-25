@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/session";
 import { DEFAULT_AI_LIMIT_USD, LIMIT_OPTIONS, MAX_MEMBERS, getCurrentAccess } from "@/lib/access";
 import { getUserTz } from "@/lib/goal-change";
+import { StatRow, SubPage } from "@/components/app/sub-page";
 import { createClient } from "@/lib/supabase/server";
 import { localDate, localDayStartISO } from "@/lib/time";
 import { PeopleAdmin, type PersonRow } from "@/components/app/people-admin";
@@ -77,36 +77,11 @@ export default async function PeoplePage() {
   ];
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-3.5">
-      <div className="flex items-center gap-2">
-        <Link
-          href="/profile"
-          aria-label="Back to You"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-card text-ink shadow-card"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </Link>
-        <div>
-          <h1 className="font-display text-[21px] font-bold tracking-[-0.02em] text-ink">People</h1>
-          <p className="text-xs text-muted">Only you see this page</p>
-        </div>
-      </div>
+    <SubPage title="People" hint="Only you see this page">
 
-      <dl aria-label="People summary" className="band grid grid-cols-3">
-        {band.map((s, i) => (
-          <div key={s.label} className={`px-3.5 py-3 ${i === 0 ? "shadow-[inset_3px_0_0_var(--green)]" : "border-l border-band-hairline"}`}>
-            <dt className="text-[11px] text-band-label">{s.label}</dt>
-            <dd className="tnum font-display text-[19px] font-bold">
-              {s.value}
-              {s.suffix ? <span className="text-xs text-band-secondary">{s.suffix}</span> : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <StatRow label="People summary" items={band.map((b) => ({ k: b.label, v: b.value, of: b.suffix }))} />
 
       <PeopleAdmin rows={rows} limitOptions={[...LIMIT_OPTIONS]} defaultLimit={DEFAULT_AI_LIMIT_USD} full={rows.length >= MAX_MEMBERS} />
-    </main>
+    </SubPage>
   );
 }

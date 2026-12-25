@@ -20,7 +20,7 @@ export default async function ChatPage() {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, coach_persona, weight_unit")
+    .select("display_name, coach_persona, weight_unit, daily_calorie_target, daily_protein_target")
     .eq("id", user.id)
     .single();
   const persona = (profile?.coach_persona as CoachPersona) ?? {};
@@ -40,7 +40,8 @@ export default async function ChatPage() {
     .limit(4);
   const chips: QuickChip[] = (lib ?? []).map((r) => ({
     id: r.id as string,
-    label: `${r.name as string}${r.serving ? ` ${r.serving as string}` : ""}`,
+    label: r.name as string,
+    serving: (r.serving as string | null) ?? null,
   }));
 
   const { data: todayFoods } = await supabase
@@ -84,6 +85,7 @@ export default async function ChatPage() {
       initialMessages={initialMessages}
       today={win.date}
       initialTotals={totals}
+      targets={{ kcal: Number(profile?.daily_calorie_target) || 2200, protein: Number(profile?.daily_protein_target) || 150 }}
       unit={profile?.weight_unit === "lbs" ? "lbs" : "kg"}
       coachUse={coachUse}
     />

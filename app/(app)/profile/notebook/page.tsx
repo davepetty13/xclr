@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { SubPage } from "@/components/app/sub-page";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/session";
 import { getUserTz } from "@/lib/goal-change";
@@ -18,23 +18,8 @@ export default async function NotebookPage() {
   const suggestion = await unsavedInjuryNote(supabase, user.id, today, nb, tz);
 
   return (
-    <main className="flex flex-col gap-3 px-4 pb-6 pt-3.5">
-      <div className="flex items-center gap-2">
-        <Link
-          href="/profile"
-          aria-label="Back to You"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-control bg-card text-ink shadow-card"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </Link>
-        <div>
-          <h1 className="font-display text-[21px] font-bold tracking-[-0.02em] text-ink">Coach notebook</h1>
-          <p className="text-xs text-muted">What your coach reads every time it plans</p>
-        </div>
-      </div>
+    <SubPage title="Coach notebook" hint="What your coach reads every time it plans">
       <NotebookView nb={nb} today={today} suggestion={suggestion} />
-    </main>
+    </SubPage>
   );
 }

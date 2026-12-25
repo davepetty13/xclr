@@ -1,6 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { Sora, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
+import { LOOK_COOKIE, isLook, type Look } from "@/lib/look";
+import { Aurora } from "@/components/app/aurora";
 
 // v3: Sora for big numbers + headings (Dave's pick, option E), Hanken Grotesk
 // for everything else. Sora is exposed as both --font-display and the legacy
@@ -18,7 +21,15 @@ const hanken = Hanken_Grotesk({
   display: "swap",
 });
 
-export const metadata: Metadata = {
+function savedLook(): Look {
+  const v = cookies().get(LOOK_COOKIE)?.value;
+  return isLook(v) ? v : "dark";
+}
+
+// Edge to edge, so the glow reaches the top; the safe areas are padded below.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+
+const base: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "https://xclr.vercel.app"),
   title: "Xclr",
   description: "Personal health & wellness with an AI coach at its core.",
@@ -38,14 +49,23 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Xclr", statusBarStyle: "default" },
 };
 
+export function generateMetadata(): Metadata {
+  // Dark: the clock sits on the glow in white. Light and Match phone keep the
+  // phone's own bar, so the clock is always readable.
+  return savedLook() === "dark"
+    ? { ...base, appleWebApp: { capable: true, title: "Xclr", statusBarStyle: "black-translucent" } }
+    : base;
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme={savedLook()} suppressHydrationWarning>
       <body className={`${sora.variable} ${hanken.variable} font-sans`}>
+        <Aurora />
         {children}
       </body>
     </html>

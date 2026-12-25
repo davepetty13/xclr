@@ -325,7 +325,7 @@ export function ShareSheet({
           </div>
         ) : null}
 
-        <div className="relative h-[320px] w-[180px] flex-none self-center overflow-hidden rounded-[14px] bg-ink shadow-pop">
+        <div className="relative h-[320px] w-[180px] flex-none self-center overflow-hidden rounded-control bg-segment shadow-pop">
           <canvas
             id={previewId}
             ref={canvasRef}
@@ -336,7 +336,7 @@ export function ShareSheet({
             className="h-full w-full"
           />
           {!fonts ? (
-            <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-faint">
+            <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted">
               Drawing…
             </span>
           ) : null}
@@ -382,9 +382,9 @@ export function ShareSheet({
                   aria-checked={prefs.gainUnit === u.value}
                   tabIndex={prefs.gainUnit === u.value ? 0 : -1}
                   onClick={() => updatePrefs({ gainUnit: u.value })}
-                  className={`min-h-[40px] rounded-lg text-[13px] transition-colors ${
-                    prefs.gainUnit === u.value ? "bg-ink font-bold text-card" : "font-semibold text-muted"
-                  }`}
+                  className={`min-h-[44px] rounded-control text-sm transition-colors ${
+ prefs.gainUnit === u.value ? "bg-ink font-bold text-card" : "font-semibold text-muted"
+ }`}
                 >
                   {u.label}
                 </button>
@@ -429,7 +429,7 @@ export function ShareSheet({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="btn-secondary min-h-[44px] w-full text-[13px]"
+            className="btn-secondary min-h-[44px] w-full text-sm"
           >
             {photo ? "Change photo…" : "Choose a photo…"}
           </button>
@@ -448,7 +448,7 @@ export function ShareSheet({
           <div className="flex flex-col">
             <span className="text-xs font-bold text-muted">On the card</span>
             {noteToggle ? (
-              <label className="flex min-h-[44px] items-center justify-between gap-2 text-[13px] font-medium text-ink">
+              <label className="flex min-h-[44px] items-center justify-between gap-2 text-xs font-medium text-ink">
                 Session notes
                 <input
                   type="checkbox"
@@ -459,7 +459,7 @@ export function ShareSheet({
               </label>
             ) : null}
             {weightToggle ? (
-              <label className="flex min-h-[44px] items-center justify-between gap-2 text-[13px] font-medium text-ink">
+              <label className="flex min-h-[44px] items-center justify-between gap-2 text-xs font-medium text-ink">
                 Body weight
                 <input
                   type="checkbox"
@@ -472,13 +472,13 @@ export function ShareSheet({
           </div>
         ) : null}
 
-        <p className="text-[11px] leading-[1.4] text-muted">
+        <p className="text-xs leading-[1.4] text-muted">
           Weight and health notes are never on a card unless you switch them on. Made on your phone from your
           numbers — no AI, no cost.
           {background === "photo" && photo ? " Your photo stays on this phone." : ""}
         </p>
         {status ? (
-          <p role="status" className="text-[13px] font-medium text-ink">
+          <p role="status" className="text-xs font-medium text-ink">
             {status}
           </p>
         ) : null}
@@ -487,7 +487,7 @@ export function ShareSheet({
             type="button"
             onClick={save}
             disabled={!ready}
-            className="btn-secondary min-h-[48px] rounded-[12px] text-sm"
+            className="btn-secondary min-h-[48px] rounded-control text-sm"
           >
             Save image
           </button>
@@ -496,7 +496,7 @@ export function ShareSheet({
             onClick={share}
             disabled={!ready}
             aria-label={`Share the ${TAB_NAME[tab].toLowerCase()} card`}
-            className="btn-primary btn-primary-green min-h-[48px] rounded-[12px] text-sm"
+            className="btn-primary min-h-[48px] rounded-control text-sm"
           >
             Share
           </button>
@@ -513,11 +513,11 @@ export function ShareButton({
   initialTab = "session",
   label,
   ariaLabel,
-  className = "btn-secondary text-[13px]",
+  className = "btn-secondary text-sm",
 }: {
   bundle: ShareBundle;
   initialTab?: CardKind;
-  label: string;
+  label: React.ReactNode;
   ariaLabel?: string;
   className?: string;
 }) {

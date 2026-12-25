@@ -1,5 +1,6 @@
-import Link from "next/link";
+import { Chevron, LinkRow, RowText } from "@/components/app/ui";
 import { formatLoad, type LoadType } from "@/lib/program-schema";
+import { stillWaiting } from "@/lib/pending-plan";
 import { createClient } from "@/lib/supabase/server";
 import { getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
@@ -45,6 +46,7 @@ export default async function WorkoutReviewPage() {
       .eq("user_id", user.id)
       .eq("program_id", program.id)
       .eq("status", "pending")
+      .or(stillWaiting())
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -247,7 +249,7 @@ export default async function WorkoutReviewPage() {
   const share = status ? weekShare(await loadShareContext(supabase, user.id)) : null;
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-4">
       <WeekReview
         proposal={proposal}
         week={(status?.week ?? 1) + (proposal?.nextWeek ? 1 : 0)}
@@ -257,24 +259,31 @@ export default async function WorkoutReviewPage() {
         injuries={injuries}
         today={todayLocal(tz)}
       />
-      {!injuries.length ? (
-        <AddInjury
-          today={todayLocal(tz)}
-          hasConsent={!!consentRow?.health_data_consent_at}
-          defaultUntil={addDays(todayLocal(tz), 14)}
-        />
-      ) : null}
-      <Link href="/profile/notebook" className="btn-secondary flex w-full items-center justify-center text-sm">
-        Open your coach notebook
-      </Link>
-      {share ? (
-        <ShareButton
-          bundle={share}
-          initialTab="week"
-          label="Share my week"
-          className="btn-secondary w-full text-sm"
-        />
-      ) : null}
+      <div className="rows">
+        {!injuries.length ? (
+          <AddInjury
+            today={todayLocal(tz)}
+            hasConsent={!!consentRow?.health_data_consent_at}
+            defaultUntil={addDays(todayLocal(tz), 14)}
+          />
+        ) : null}
+        <LinkRow href="/profile/notebook" title="Coach notebook" hint="Injuries, preferences, life" />
+        {share ? (
+          <ShareButton
+            bundle={share}
+            initialTab="week"
+            label={
+              <>
+                <RowText title="Share my week" />
+                <span className="text-muted">
+                  <Chevron />
+                </span>
+              </>
+            }
+            className="row"
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

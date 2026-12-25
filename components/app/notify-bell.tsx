@@ -122,13 +122,13 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
         }}
         aria-label={unread ? `Notifications, ${unread} new` : "Notifications"}
         aria-haspopup="dialog"
-        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-card text-ink shadow-[inset_0_0_0_1px_var(--hairline)]"
+        className="relative flex h-11 w-11 shrink-0 items-center justify-center text-ink"
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
           <path d="M10 20a2 2 0 0 0 4 0" />
         </svg>
-        {unread ? <span aria-hidden className="absolute right-[7px] top-1.5 h-2 w-2 rounded-full bg-ember-text" /> : null}
+        {unread ? <span aria-hidden className="absolute right-2 top-2 h-2 w-2 rounded-full bg-ember-text" /> : null}
       </button>
 
       {open
@@ -149,7 +149,7 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                   </h2>
                   <div className="flex items-center gap-1">
                     {unread ? (
-                      <button type="button" onClick={() => void markAll()} className="min-h-10 px-2 text-[13px] font-semibold text-green">
+                      <button type="button" onClick={() => void markAll()} className="min-h-[44px] px-2 text-sm font-semibold text-green">
                         Mark all read
                       </button>
                     ) : null}
@@ -158,7 +158,7 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                       type="button"
                       onClick={close}
                       aria-label="Close"
-                      className="flex h-10 w-10 items-center justify-center rounded-control bg-segment text-ink"
+                      className="flex h-11 w-11 items-center justify-center rounded-control bg-segment text-ink"
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
                         <path d="M6 6l12 12M18 6L6 18" />
@@ -179,7 +179,7 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                       className="tab"
                     >
                       {t.label}
-                      {t.key === "all" && unread ? <span className="tnum text-[11px] font-bold text-ember-text">{unread}</span> : null}
+                      {t.key === "all" && unread ? <span className="tnum text-xs font-bold text-ember-text">{unread}</span> : null}
                     </button>
                   ))}
                 </div>
@@ -197,22 +197,22 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                           className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${i.unread ? "bg-ember-text" : "bg-transparent"}`}
                         />
                         <div className="min-w-0 flex-1">
-                          <button type="button" onClick={() => openItem(i)} className="block w-full min-h-10 text-left">
+                          <button type="button" onClick={() => openItem(i)} className="block w-full min-h-[44px] text-left">
                             <span className="flex items-baseline justify-between gap-2">
                               <span className={`text-sm text-ink ${i.unread ? "font-bold" : "font-semibold"}`}>
                                 {i.unread ? <span className="sr-only">New: </span> : null}
                                 {i.title}
                               </span>
-                              <span className="tnum shrink-0 text-[11px] text-muted">{i.when}</span>
+                              <span className="tnum shrink-0 text-xs text-muted">{i.when}</span>
                             </span>
-                            {i.body ? <span className="mt-0.5 block text-[13px] text-muted">{i.body}</span> : null}
+                            {i.body ? <span className="mt-0.5 block text-xs text-muted">{i.body}</span> : null}
                           </button>
                           {i.action?.type === "log_library" ? (
                             <button
                               type="button"
                               disabled={busyId != null}
                               onClick={() => void act(i)}
-                              className="btn-primary btn-primary-green mt-1.5 min-h-10 px-3 text-xs"
+                              className="btn-primary mt-1.5 min-h-[44px] px-3 text-xs"
                             >
                               {busyId === i.id ? "Logging…" : i.action.label}
                             </button>
@@ -220,7 +220,7 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                             <button
                               type="button"
                               onClick={() => openItem({ ...i, url: i.action && i.action.type === "link" ? i.action.href : i.url })}
-                              className="btn-primary btn-primary-green mt-1.5 min-h-10 px-3 text-xs"
+                              className="btn-primary mt-1.5 min-h-[44px] px-3 text-xs"
                             >
                               {i.action.label}
                             </button>
@@ -234,7 +234,7 @@ export function NotifyBell({ items: initial }: { items: InboxItem[] }) {
                 <p aria-live="polite" className="text-xs font-semibold empty:hidden">
                   {msg ? <span className={msg.bad ? "text-ember-text" : "text-green"}>{msg.text}</span> : null}
                 </p>
-                <Link href="/profile/notifications" onClick={() => setOpen(false)} className="btn-secondary text-[13px]">
+                <Link href="/profile/notifications" onClick={() => setOpen(false)} className="btn-secondary text-sm">
                   Notification settings
                 </Link>
               </section>

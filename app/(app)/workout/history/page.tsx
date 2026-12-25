@@ -6,6 +6,8 @@ import { formatLoad, type LoadType } from "@/lib/program-schema";
 import { getCurrentUser } from "@/lib/session";
 import { loadShareContext, sessionShare } from "@/lib/share-data";
 import { ShareButton } from "@/components/app/share-sheet";
+import { SessionSets } from "@/components/app/session-sets";
+import { splitDayLabel } from "@/lib/day-name";
 import { WatchWorkouts } from "@/components/app/watch-workouts";
 
 export default async function WorkoutHistoryPage() {
@@ -16,7 +18,7 @@ export default async function WorkoutHistoryPage() {
 
   const { data: sessions } = await supabase
     .from("workout_sessions")
-    .select("id, performed_at, type, my_note")
+    .select("id, performed_at, type, my_note, program_day_id")
     .eq("user_id", user.id)
     .order("performed_at", { ascending: false })
     .limit(20);
@@ -48,6 +50,16 @@ export default async function WorkoutHistoryPage() {
         effort: (a.effort as string | null) ?? null,
         kcal: (a.kcal as number | null) ?? null,
       });
+  }
+  // "Upper A · Push Focus" instead of "Strength", from the day it was logged on.
+  const dayIds = Array.from(new Set(sessionList.map((s) => s.program_day_id as string | null).filter((x): x is string => !!x)));
+  const dayLabel = new Map<string, string>();
+  if (dayIds.length) {
+    const { data: dayRows } = await supabase.from("program_days").select("id, label, day_index").eq("user_id", user.id).in("id", dayIds);
+    for (const d of dayRows ?? []) {
+      const t = splitDayLabel(d.label as string | null, Number(d.day_index));
+      dayLabel.set(d.id as string, [t.main, t.sub].filter(Boolean).join(" · "));
+    }
   }
   const nameById = new Map<string, string>();
   for (const e of exRows ?? []) nameById.set(e.id as string, e.name as string);
@@ -89,16 +101,16 @@ export default async function WorkoutHistoryPage() {
 
   if (!sessionList.length)
     return (
-      <div className="space-y-3">
-        <p className="glass p-4 text-sm font-medium text-muted">
-          No sessions yet. Log one from Today and it shows up here.
+      <div className="flex flex-col gap-4">
+        <p className="text-sm text-muted">
+          No sessions yet. Finish a workout and it shows up here.
         </p>
         <WatchWorkouts userId={user.id} tz={tz.tz} />
       </div>
     );
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-4">
       <WatchWorkouts userId={user.id} tz={tz.tz} />
       {sessionList.map((sess) => {
         const sets = bySession.get(sess.id as string) ?? [];
@@ -119,84 +131,59 @@ export default async function WorkoutHistoryPage() {
         // The user's day it counted toward ("My day ends": 1 AM can be yesterday).
         const date = prettyDate(localDate(tz, new Date(sess.performed_at as string)));
         const share = shareCtx ? sessionShare(shareCtx, sess.id as string) : null;
+        const title =
+          (sess.program_day_id ? dayLabel.get(sess.program_day_id as string) : null) ??
+          ((sess.type as string | null) ?? "Session").replace(/^./, (c) => c.toUpperCase());
+        const act = activityInfo.get(sess.id as string);
+        const rows = Array.from(byEx.entries()).map(([exId, list]) => {
+          // Group repeated sets: "3 × 10 · 15 kg/side" instead of the same set three times.
+          const groups: { load: string; reps: number | null; n: number }[] = [];
+          for (const r of list) {
+            const load = formatLoad(r.load, r.type as LoadType | null).trim();
+            const last = groups[groups.length - 1];
+            if (last && last.load === load && last.reps === r.reps) last.n += 1;
+            else groups.push({ load, reps: r.reps, n: 1 });
+          }
+          return {
+            id: exId,
+            name: nameById.get(exId) ?? "Exercise",
+            best: prPair.has(`${sess.id as string}:${exId}`),
+            summary: (() => {
+              const repsOf = (g: { reps: number | null; n: number }) =>
+                g.reps != null ? `${g.n > 1 ? `${g.n} × ` : ""}${g.reps}` : g.n > 1 ? `${g.n} sets` : "";
+              // One weight all the way: "3 × 10, 9 · 30 kg".
+              if (new Set(groups.map((g) => g.load)).size === 1)
+                return [groups.map(repsOf).filter(Boolean).join(", "), groups[0].load].filter(Boolean).join(" · ");
+              return groups
+                .map((g) => [repsOf(g), g.load].filter(Boolean).join(" · "))
+                .filter((x) => x.trim())
+                .join(", ");
+            })(),
+          };
+        });
         return (
-          <section key={sess.id as string} className="glass px-4 py-3.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <h2 className="text-[15px] font-bold capitalize text-ink">
-                {(sess.type as string | null) ?? "Session"} · {date}
-              </h2>
+          <section key={sess.id as string} aria-label={`${title}, ${date}`} className="border-t border-hairline pt-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">{title}</h2>
+                <p className="tnum text-xs text-muted">
+                  {date}
+                  {act
+                    ? [" · Extra activity", act.effort ? act.effort : null, act.kcal != null ? `${act.kcal} kcal` : null].filter(Boolean).join(" · ")
+                    : ""}
+                </p>
+              </div>
               {volume > 0 ? (
-                <span className="shrink-0 text-xs font-medium text-muted">
-                  <span className="tnum font-display text-sm font-bold text-ink">
-                    {Math.round(volume).toLocaleString("en-US")}
-                  </span>{" "}
-                  kg vol
-                </span>
+                <p className="tnum shrink-0 font-display text-lg font-bold text-ink">
+                  {Math.round(volume).toLocaleString("en-US")}
+                  <span className="font-sans text-xs font-normal text-muted"> kg lifted</span>
+                </p>
               ) : null}
             </div>
-            {activityInfo.has(sess.id as string) ? (
-              <p className="tnum text-xs text-muted">
-                Extra activity
-                {activityInfo.get(sess.id as string)?.effort
-                  ? ` · ${(activityInfo.get(sess.id as string)?.effort ?? "").replace(/^./, (c) => c.toUpperCase())}`
-                  : ""}
-                {activityInfo.get(sess.id as string)?.kcal != null
-                  ? ` · ${activityInfo.get(sess.id as string)?.kcal} kcal`
-                  : ""}
-              </p>
-            ) : null}
-            <ul className="mt-1">
-              {Array.from(byEx.entries()).map(([exId, rows]) => {
-                const isPr = prPair.has(`${sess.id as string}:${exId}`);
-                // Group repeated sets: "3 × 10 · 15 kg/side" instead of the
-                // same set written out three times.
-                const groups: { load: string; reps: number | null; n: number }[] = [];
-                for (const r of rows) {
-                  const load = formatLoad(r.load, r.type as LoadType | null).trim();
-                  const last = groups[groups.length - 1];
-                  if (last && last.load === load && last.reps === r.reps) last.n += 1;
-                  else groups.push({ load, reps: r.reps, n: 1 });
-                }
-                const summary = groups
-                  .map((g) => {
-                    const reps = g.reps != null ? `${g.n > 1 ? `${g.n} × ` : ""}${g.reps}` : g.n > 1 ? `${g.n} sets` : "";
-                    return [reps, g.load].filter(Boolean).join(" · ");
-                  })
-                  .filter((x) => x.trim())
-                  .join(", ");
-                return (
-                  <li
-                    key={exId}
-                    className="flex min-h-[40px] flex-col justify-center gap-0.5 border-b border-hairline py-2 last:border-b-0"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-ink">
-                      <span className="min-w-0">{nameById.get(exId) ?? "Exercise"}</span>
-                      {isPr ? <span className="mark mark-green shrink-0">PR</span> : null}
-                    </span>
-                    {summary ? (
-                      <span className="tnum min-w-0 break-words font-display text-[13px] font-semibold text-muted">
-                        {summary}
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-            {sess.my_note ? (
-              <p className="mt-2 text-[13px] font-medium text-muted">
-                &ldquo;{sess.my_note as string}&rdquo;
-              </p>
-            ) : null}
+            <SessionSets rows={rows} />
+            {sess.my_note ? <p className="pt-1 text-sm text-muted">&ldquo;{sess.my_note as string}&rdquo;</p> : null}
             {share ? (
-              <div className="mt-2 flex justify-end">
-                <ShareButton
-                  bundle={share}
-                  initialTab="session"
-                  label="Share"
-                  ariaLabel={`Share ${(sess.type as string | null) ?? "session"} on ${date}`}
-                  className="btn-secondary min-h-[44px] px-3 text-[13px]"
-                />
-              </div>
+              <ShareButton bundle={share} initialTab="session" label="Share" ariaLabel={`Share ${title} on ${date}`} className="btn-text text-sm" />
             ) : null}
           </section>
         );

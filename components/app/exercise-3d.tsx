@@ -198,7 +198,7 @@ export function Exercise3D({
       <div
         ref={boxRef}
         className="relative overflow-hidden rounded-tile"
-        style={{ background: "radial-gradient(70% 70% at 50% 35%, var(--card) 0, var(--figure-stage) 100%)" }}
+        style={{ background: "radial-gradient(70% 70% at 50% 35%, var(--figure-stage-top) 0, var(--figure-stage) 100%)" }}
       >
         <canvas
           key={move.key}
@@ -217,7 +217,7 @@ export function Exercise3D({
           <button
             type="button"
             onClick={() => setPlayAnyway(true)}
-            className="absolute bottom-2 right-2 min-h-[44px] rounded-control bg-card px-3 text-xs font-bold text-ink shadow-card"
+            className="absolute bottom-2 right-2 min-h-[44px] rounded-control bg-card px-3 text-xs font-bold text-ink "
           >
             <span aria-hidden="true">▶ </span>Play move
           </button>
@@ -231,7 +231,7 @@ export function Exercise3D({
             aria-pressed={view === v}
             aria-label={v === "angle" ? "Three-quarter view" : undefined}
             onClick={() => setView(v)}
-            className={`min-h-[44px] rounded-control px-3 text-[13px] font-bold ${view === v ? "bg-ink text-paper" : "bg-segment text-ink"}`}
+            className={`min-h-[44px] rounded-control px-3 text-sm font-bold ${view === v ? "bg-ink text-paper" : "bg-segment text-ink"}`}
           >
             {v === "front" ? "Front" : v === "angle" ? "¾" : v === "side" ? "Side" : "Back"}
           </button>
@@ -241,7 +241,7 @@ export function Exercise3D({
             type="button"
             aria-pressed={slow}
             onClick={() => setSlow((x) => !x)}
-            className={`ml-auto min-h-[44px] rounded-control px-3 text-[13px] font-bold ${slow ? "bg-ink text-paper" : "bg-segment text-ink"}`}
+            className={`ml-auto min-h-[44px] rounded-control px-3 text-sm font-bold ${slow ? "bg-ink text-paper" : "bg-segment text-ink"}`}
           >
             Slow
           </button>
@@ -274,9 +274,9 @@ export function PhaseSteps({ move, current, compact = false }: { move: Move3D; c
           <li
             key={i}
             aria-current={on ? "step" : undefined}
-            className={`grid grid-cols-[76px_1fr] gap-2 rounded-[10px] px-2.5 ${compact ? "py-1.5" : "py-2"} text-[13px] leading-snug transition-colors duration-200 ${
-              on ? "bg-green-soft text-ink" : "text-muted"
-            }`}
+            className={`grid grid-cols-[76px_1fr] gap-2 rounded-control px-2.5 ${compact ? "py-1.5" : "py-2"} text-xs leading-snug transition-colors duration-200 ${
+ on ? "bg-green-soft text-ink" : "text-muted"
+ }`}
           >
             <span className={`font-display text-xs font-extrabold tracking-[0.02em] ${on ? "text-green" : "text-muted"}`}>{p.label}</span>
             <span className={on ? "font-semibold" : ""}>{p.cue}</span>

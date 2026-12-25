@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { skipDay, undoSkip } from "./actions";
+import { Chevron, RowText } from "@/components/app/ui";
 import { InjuryPrompt } from "@/components/app/injury-prompt";
 import { guessInjury, looksLikeInjury } from "@/lib/injury";
 
@@ -68,7 +69,7 @@ export function SkipDay({
 
   if (skipId) {
     return (
-      <section aria-label={`${dayName} skipped`} className="glass flex flex-col gap-2 px-4 py-3.5">
+      <section aria-label={`${dayName} skipped`} className="panel my-2 flex flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-bold text-ink">Skipped this week</p>
@@ -80,7 +81,7 @@ export function SkipDay({
             type="button"
             disabled={busy}
             onClick={() => void run(() => undoSkip(skipId))}
-            className="btn-secondary shrink-0 px-3 text-[13px]"
+            className="btn-secondary shrink-0 px-3 text-sm"
           >
             {busy ? "Undoing…" : "Undo"}
           </button>
@@ -92,20 +93,17 @@ export function SkipDay({
 
   if (!open) {
     return (
-      <div className="flex flex-col gap-1 px-1">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="btn-secondary self-start px-4 text-[13px]"
-        >
-          Skip this day…
-        </button>
-      </div>
+      <button type="button" onClick={() => setOpen(true)} aria-expanded={false} className="row">
+        <RowText title="Skip this day" />
+        <span className="text-muted">
+          <Chevron />
+        </span>
+      </button>
     );
   }
 
   return (
-    <section aria-label={`Skip ${dayName}`} className="glass flex flex-col gap-2 px-4 py-3.5">
+    <section aria-label={`Skip ${dayName}`} className="panel my-2 flex flex-col gap-3 p-4">
       <p className="text-sm font-bold text-ink">Skip {dayName} this week?</p>
       <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
         Why? (optional — helps your coach plan next week)
@@ -115,7 +113,7 @@ export function SkipDay({
           maxLength={300}
           onChange={(e) => setNote(e.target.value)}
           placeholder="e.g. sick, work ran late, knee sore"
-          className="field text-sm font-normal"
+          className="field bg-card font-normal"
         />
       </label>
       <div className="grid grid-cols-2 gap-2">
@@ -126,7 +124,7 @@ export function SkipDay({
             setOpen(false);
             setError(null);
           }}
-          className="btn-secondary px-3 text-[13px]"
+          className="btn-secondary px-3 text-sm"
         >
           Cancel
         </button>
@@ -141,7 +139,7 @@ export function SkipDay({
               return r;
             });
           }}
-          className="btn-primary px-3 text-[13px]"
+          className="btn-primary px-3 text-sm"
         >
           {busy ? "Skipping…" : "Skip day"}
         </button>

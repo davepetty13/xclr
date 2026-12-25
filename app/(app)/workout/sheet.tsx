@@ -119,7 +119,7 @@ export function SheetField({ label, hint, children }: { label: string; hint?: st
   );
 }
 
-export const sheetInput = "field w-full bg-card text-[15px] font-semibold outline-none placeholder:font-medium placeholder:text-muted focus:border-green";
+export const sheetInput = "field w-full bg-card text-sm font-semibold outline-none placeholder:font-medium placeholder:text-muted focus:border-green";
 
 export function ErrorLine({ error }: { error: string | null }) {
   if (!error) return null;

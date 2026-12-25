@@ -99,26 +99,26 @@ export async function AiUsageCard({
     foodTotal && foodTotal > 0 ? Math.round(((foodLibrary ?? 0) / foodTotal) * 10) : null;
 
   return (
-    <section className="glass flex flex-col gap-2.5 px-4 py-3.5" aria-labelledby="ai-usage-h">
-      <h2 id="ai-usage-h" className="text-sm font-bold text-ink">
-        AI usage · {monthName}
+    <section className="flex flex-col gap-3 border-t border-hairline pt-4" aria-labelledby="ai-usage-h">
+      <h2 id="ai-usage-h" className="text-xs font-semibold text-muted">
+        Coach use · {monthName}
       </h2>
 
       {rows.length === 0 ? (
         <p className="text-sm font-medium text-muted">
-          No AI calls yet this month. Usage shows up here once you chat, log food, or build a program.
+          Nothing used yet this month. It shows up here once you chat, log food, or build a program.
         </p>
       ) : (
         <>
           <p className="flex items-baseline gap-2">
-            <span className="tnum font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-ink">
+            <span className="tnum font-display text-2xl font-bold leading-none tracking-[-0.03em] text-ink">
               {showCost ? money(total) : tokens(total).replace(" tokens", "")}
             </span>
             <span className="text-xs text-muted">{showCost ? "est. this month" : "tokens this month"}</span>
           </p>
           {total > 0 ? (
             <div
-              className="flex h-2 w-full overflow-hidden rounded-full bg-line"
+              className="flex h-2 w-full overflow-hidden rounded-full bg-track"
               role="img"
               aria-label={parts.map((p) => `${p.name} ${fmt(p.cost)}`).join(", ")}
             >
@@ -141,9 +141,9 @@ export async function AiUsageCard({
         </>
       )}
 
-      {libShare != null ? (
+      {libShare ? (
         <p className="text-xs font-semibold text-green">
-          {libShare} in 10 food logs matched your library — free.
+          {libShare} in 10 food logs came from your library, free.
         </p>
       ) : null}
     </section>

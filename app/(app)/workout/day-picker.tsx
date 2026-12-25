@@ -1,10 +1,10 @@
-"use client";
-
-import type { ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Check } from "@/components/app/ui";
 
 export type DayOption = {
   id: string;
+  index: number;
+  word: string; // "Push"
   name: string; // "Day 4 · Push"
   status: "done" | "skipped" | "rest" | "off" | null; // off = not this week
 };
@@ -16,42 +16,39 @@ const STATUS_TEXT: Record<NonNullable<DayOption["status"]>, string> = {
   off: "not this week",
 };
 
-// Compact day selector: a dropdown instead of a row of chips, with the chosen
-// day's status beside it (Done / Skipped; nothing when not done yet).
-export function DayPicker({
-  days,
-  selectedId,
-  aside,
-}: {
-  days: DayOption[];
-  selectedId: string;
-  aside?: ReactNode; // e.g. the "Edit day…" button
-}) {
-  const router = useRouter();
-  const selected = days.find((d) => d.id === selectedId) ?? days[0];
+// The week as seven buttons: number + one short word. Done days carry a green
+// tick; skipped, rest and "not this week" days are quieter.
+export function DayPicker({ days, selectedId }: { days: DayOption[]; selectedId: string }) {
   return (
-    <div className="flex items-center gap-2">
-      <label className="min-w-0 flex-1">
-        <span className="sr-only">Program day</span>
-        <select
-          value={selected?.id}
-          onChange={(e) => router.push(`/workout?day=${e.target.value}`)}
-          className="field w-full bg-card text-sm font-semibold"
-        >
-          {days.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-              {d.status ? ` — ${STATUS_TEXT[d.status]}` : ""}
-            </option>
-          ))}
-        </select>
-      </label>
-      {selected?.status === "done" ? (
-        <span className="mark mark-green shrink-0">Done</span>
-      ) : selected?.status === "skipped" ? (
-        <span className="mark mark-neutral shrink-0">Skipped</span>
-      ) : null}
-      {aside}
-    </div>
+    <nav aria-label="Days this week" className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] max-[359px]:gap-1">
+      {days.map((d) => {
+        const on = d.id === selectedId;
+        const quiet = d.status === "skipped" || d.status === "rest" || d.status === "off";
+        return (
+          <Link
+            key={d.id}
+            href={`/workout?day=${d.id}`}
+            scroll={false}
+            replace
+            aria-current={on ? "true" : undefined}
+            aria-label={`${d.name}${d.status ? `, ${STATUS_TEXT[d.status]}` : ""}`}
+            className={`flex h-[54px] min-w-[36px] flex-1 flex-col items-center justify-center rounded-control ${
+              on ? "bg-ink text-paper" : `border border-control-border ${quiet ? "text-muted" : "text-ink"}`
+            }`}
+          >
+            <span className="tnum flex h-6 items-center font-display text-base font-bold">
+              {d.status === "done" ? (
+                <span className={on ? "" : "text-green"}>
+                  <Check />
+                </span>
+              ) : (
+                d.index
+              )}
+            </span>
+            <span className={`text-2xs ${d.status === "skipped" ? "line-through" : ""}`}>{d.word}</span>
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

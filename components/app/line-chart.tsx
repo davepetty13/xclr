@@ -1,7 +1,7 @@
 // Pure SVG line chart for per-exercise progression. Tokens only (stroke/fill).
 export function LineChart({
   values,
-  height = 120,
+  height = 140,
 }: {
   values: number[];
   height?: number;
@@ -54,11 +54,6 @@ export function LineChart({
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <polygon
-          points={`${coords[0][0].toFixed(1)},${height - pad} ${line} ${last[0].toFixed(1)},${height - pad}`}
-          fill="var(--green-soft)"
-          opacity={0.7}
-        />
         <polyline
           vectorEffect="non-scaling-stroke"
           points={line}

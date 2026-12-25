@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { OWNER_USER_ID } from "@/lib/owner";
 import { todayLocal } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +60,11 @@ export async function GET() {
       console.error(`[export] ${USER_TABLES[i]}: ${r.error.message}`);
       return NextResponse.json({ error: "Couldn't build your export. Try again." }, { status: 500 });
     }
-    out[USER_TABLES[i]] = r.data ?? [];
+    // Dollars are for the owner only (friends see their use in tokens).
+    out[USER_TABLES[i]] =
+      USER_TABLES[i] === "ai_usage" && user.id !== OWNER_USER_ID
+        ? (r.data ?? []).map((row) => ({ ...(row as Record<string, unknown>), cost_usd: undefined }))
+        : (r.data ?? []);
   }
 
   const optional = await Promise.all(

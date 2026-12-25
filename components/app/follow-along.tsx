@@ -7,6 +7,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isQuick, type Move3D, type Phase } from "@/lib/motion3d/solve";
+import { playBeep, primeAudio, SOUND_KEY, soundOn } from "@/lib/beep";
+import { mmss } from "@/lib/look";
 import { Exercise3D, PhaseSteps } from "@/components/app/exercise-3d";
 
 export type FollowTarget = {
@@ -44,56 +46,33 @@ export function parseTarget(
   return { reps: null, secs: null, perSide }; // "AMRAP" / holds with no time: count until Done set
 }
 
-// One AudioContext, started from a tap (iPhone only allows sound that way).
-let audioCtx: AudioContext | null = null;
-export function primeAudio() {
-  try {
-    if (!audioCtx) {
-      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return;
-      audioCtx = new AC();
-    }
-    void audioCtx.resume();
-  } catch {
-    /* no sound on this device */
-  }
-}
-
 const FEEL: { label: string; rpe: string }[] = [
   { label: "Easy", rpe: "6" },
   { label: "Good", rpe: "7" },
   { label: "Hard", rpe: "8" },
   { label: "Max", rpe: "10" },
 ];
-const PREF_KEY = "xclr-follow-sound";
-const REST_KEY = "xclr-follow-rest";
-const readPref = (key: string, fallback: string) => {
+const writeSound = (on: boolean) => {
   try {
-    return localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-};
-const writePref = (key: string, v: string) => {
-  try {
-    localStorage.setItem(key, v);
+    localStorage.setItem(SOUND_KEY, on ? "on" : "off");
   } catch {
     /* private mode */
   }
 };
-const mmss = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s)) % 60).padStart(2, "0")}`;
 
 type Stage = "ready" | "go" | "done" | "rest";
 
 export function FollowAlong({
   move,
   target,
+  restSeconds,
   onSave,
   onClose,
   onUnavailable,
 }: {
   move: Move3D;
   target: FollowTarget;
+  restSeconds: number; // your default rest (You → Rest timer)
   onSave: (r: FollowResult, setIndex: number) => void; // fills that set in the logger
   onClose: () => void;
   onUnavailable?: () => void; // the 3D figure can't run here → close and fall back
@@ -107,12 +86,12 @@ export function FollowAlong({
   const [clockKey, setClockKey] = useState(0);
   const [reps, setReps] = useState(0); // completed animation cycles
   const [secs, setSecs] = useState(0);
-  const [sound, setSound] = useState(() => readPref(PREF_KEY, "on") === "on");
+  const [sound, setSound] = useState(soundOn);
   const [phase, setPhase] = useState<Phase | null>(null);
   const phaseIdx = phase ? move.tempo.indexOf(phase) : -1;
   const [form, setForm] = useState<FollowResult>({ reps: "", load: "", rpe: "" });
-  const [restLeft, setRestLeft] = useState(90);
-  const [restLen, setRestLen] = useState(90);
+  const [restLeft, setRestLeft] = useState(restSeconds);
+  const [restLen, setRestLen] = useState(restSeconds);
   const [confirmClose, setConfirmClose] = useState(false);
   const [say, setSay] = useState("");
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -131,37 +110,8 @@ export function FollowAlong({
   const totalSecs = goal.secs != null ? goal.secs * sides : null;
   const setNo = target.setIndex + 1;
 
-  useEffect(() => {
-    const r = Number(readPref(REST_KEY, "90"));
-    if (Number.isFinite(r) && r >= 15 && r <= 600) {
-      setRestLen(r);
-      setRestLeft(r);
-    }
-  }, []);
-
   const beep = useCallback((hi: boolean) => {
-    if (!soundRef.current) return;
-    try {
-      const ctx = audioCtx;
-      if (ctx && ctx.state === "running") {
-        const o = ctx.createOscillator();
-        const g = ctx.createGain();
-        o.frequency.value = hi ? 880 : 520;
-        g.gain.setValueAtTime(0.0001, ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.01);
-        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
-        o.connect(g).connect(ctx.destination);
-        o.start();
-        o.stop(ctx.currentTime + 0.18);
-      }
-    } catch {
-      /* no sound */
-    }
-    try {
-      navigator.vibrate?.(hi ? 40 : 20);
-    } catch {
-      /* no vibration */
-    }
+    if (soundRef.current) playBeep(hi);
   }, []);
 
   // Escape / tapping outside closes — but a finished set asks first.
@@ -331,8 +281,9 @@ export function FollowAlong({
     primeAudio(); // iPhone: wake the sound back up after a locked screen
     onSave(form, target.setIndex);
     // The logger moves on to the next empty set; if none is left it closes this.
-    clock.current.restEnd = Date.now() + restLen * 1000;
-    setRestLeft(restLen);
+    clock.current.restEnd = Date.now() + restSeconds * 1000;
+    setRestLen(restSeconds);
+    setRestLeft(restSeconds);
     setStage("rest");
   };
 
@@ -344,6 +295,13 @@ export function FollowAlong({
     goal.perSide && ((timed && goal.secs != null && secs >= goal.secs && secs < goal.secs + 3) || (!timed && goal.reps != null && reps === goal.reps));
   const clockShown = goal.secs != null ? (sideNow === 2 && totalSecs != null ? totalSecs - secs : goal.secs - secs) : secs;
 
+  const canSave = target.timedLoad ? Number(form.load) > 0 : Number(form.reps) > 0;
+  const words = target.timedLoad
+    ? `${form.load} min`
+    : [Number(form.load) > 0 ? `${form.load} ${target.unit}` : "", timed ? `${form.reps} s` : Number(form.load) > 0 ? form.reps : `${form.reps} reps`]
+        .filter(Boolean)
+        .join(" × ");
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-scrim backdrop-blur-[4px] sm:items-center" onClick={askClose}>
       <div
@@ -352,7 +310,7 @@ export function FollowAlong({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[100dvh] w-full max-w-[480px] flex-col gap-3 overflow-y-auto rounded-t-[28px] bg-card px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 shadow-card sm:rounded-[28px]"
+        className="flex max-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-[480px] flex-col gap-3 overflow-y-auto rounded-t-card bg-card px-4 pb-[max(20px,env(safe-area-inset-bottom))] pt-4 sm:rounded-card"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -365,7 +323,7 @@ export function FollowAlong({
               {goalText ? ` · ${goalText}${goal.perSide ? " each side" : ""}` : ""}
             </p>
           </div>
-          <button type="button" onClick={askClose} className="btn-secondary shrink-0 px-3 text-[13px]">
+          <button type="button" onClick={askClose} className="btn-secondary shrink-0 px-3 text-sm">
             Close
           </button>
         </div>
@@ -434,22 +392,22 @@ export function FollowAlong({
             </button>
             <button
               type="button"
-              className={`text-sm ${sound ? "btn-primary" : "btn-secondary"}`}
+              className="btn-secondary text-sm"
               aria-pressed={sound}
               onClick={() => {
                 const next = !sound;
-                writePref(PREF_KEY, next ? "on" : "off");
+                writeSound(next);
                 setSound(next);
                 if (next) primeAudio();
               }}
             >
-              Beeps
+              {sound ? "Beeps on" : "Beeps off"}
             </button>
           </div>
-          <button type="button" disabled={stage !== "go"} className="btn-primary w-full text-sm disabled:opacity-55" onClick={() => finishSet(reps, secs)}>
+          <button type="button" disabled={stage !== "go"} className="btn-primary btn-lg tnum w-full" onClick={() => finishSet(reps, secs)}>
             Done set
           </button>
-          <p className="text-[11px] text-muted">Your coach&apos;s tempo. Go at your own pace if you need to — tap Done set when you finish.</p>
+          <p className="text-xs text-muted">Your coach&apos;s tempo. Go at your own pace if you need to — tap Done set when you finish.</p>
         </section>
 
         {stage === "done" ? (
@@ -504,7 +462,7 @@ export function FollowAlong({
               </label>
             </div>
             {!form.load && target.plannedLoad != null ? (
-              <button type="button" className="btn-secondary w-full text-[13px]" onClick={() => setForm((f) => ({ ...f, load: String(target.plannedLoad) }))}>
+              <button type="button" className="btn-secondary w-full text-sm" onClick={() => setForm((f) => ({ ...f, load: String(target.plannedLoad) }))}>
                 Use planned {loadHint}
               </button>
             ) : null}
@@ -512,28 +470,27 @@ export function FollowAlong({
               <p id={feelId} className="mb-1.5 text-xs font-semibold text-muted">
                 How did it feel? (optional)
               </p>
-              <div role="group" aria-labelledby={feelId} className="grid grid-cols-4 gap-1.5">
+              <div role="group" aria-labelledby={feelId} className="seg">
                 {FEEL.map((f) => (
                   <button
                     key={f.label}
                     type="button"
                     aria-pressed={form.rpe === f.rpe}
                     onClick={() => setForm((x) => ({ ...x, rpe: x.rpe === f.rpe ? "" : f.rpe }))}
-                    className={`min-h-[44px] rounded-control text-[13px] font-bold ${form.rpe === f.rpe ? "bg-ink text-paper" : "bg-segment text-ink"}`}
                   >
                     {f.label}
                   </button>
                 ))}
               </div>
-              {form.rpe ? <p className="mt-1 text-[11px] text-muted">Effort RPE {form.rpe}.</p> : null}
+              {form.rpe ? <p className="mt-1 text-xs text-muted">Effort RPE {form.rpe}.</p> : null}
             </div>
             <button
               type="button"
-              disabled={target.timedLoad ? !form.load : !form.reps && !form.load}
-              className="btn-primary btn-primary-green w-full text-sm disabled:opacity-55"
+              disabled={!canSave}
+              className="btn-primary btn-lg tnum w-full"
               onClick={save}
             >
-              Save set {setNo}
+              {canSave ? `Save set ${setNo} · ${words}` : target.timedLoad ? "Add your minutes to save" : timed ? "Add your seconds to save" : "Add your reps to save"}
             </button>
             <button
               type="button"
@@ -556,20 +513,19 @@ export function FollowAlong({
             <p className="tnum font-display text-6xl font-extrabold text-ink" role="timer" aria-live="off">
               {mmss(restLeft)}
             </p>
-            <p className="text-[13px] text-muted">
+            <p className="text-xs text-muted">
               {restLeft === 0 ? "Rest's up." : `of ${mmss(restLen)}`} · Next: set {setNo} of {target.sets}
             </p>
-            <div className="flex gap-2">
+            <div className="flex w-full gap-2">
               {[-15, 15].map((d) => (
                 <button
                   key={d}
                   type="button"
                   aria-label={d < 0 ? "15 seconds less rest" : "15 seconds more rest"}
-                  className="btn-secondary px-4 text-sm"
+                  className="btn-secondary flex-1 text-sm"
                   onClick={() => {
                     const len = Math.min(600, Math.max(15, restLen + d));
                     setRestLen(len);
-                    writePref(REST_KEY, String(len));
                     clock.current.restEnd = Math.max(Date.now(), clock.current.restEnd + d * 1000);
                     setRestLeft(Math.max(0, Math.ceil((clock.current.restEnd - Date.now()) / 1000)));
                   }}
@@ -579,13 +535,13 @@ export function FollowAlong({
               ))}
             </div>
             {move.mistakes[0] ? (
-              <p className="w-full rounded-tile bg-segment px-3 py-2.5 text-[13px] text-ink">
+              <p className="w-full rounded-tile bg-segment px-3 py-2.5 text-xs text-ink">
                 <b>Next set, watch for:</b> {move.mistakes[0]}
               </p>
             ) : null}
             <button
               type="button"
-              className="btn-primary w-full text-sm"
+              className="btn-primary btn-lg w-full"
               onClick={() => {
                 primeAudio();
                 setStage("ready");

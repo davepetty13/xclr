@@ -34,25 +34,25 @@ export function WizardShell({
   error?: string | null;
 }) {
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 py-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col px-[22px] pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
       <div className="flex items-center gap-1.5" aria-hidden="true">
         {Array.from({ length: total }).map((_, i) => (
           <span
             key={i}
-            className={`h-1.5 flex-1 rounded-chip ${i <= step ? "bg-green" : "bg-hairline"}`}
+            className={`h-1.5 flex-1 rounded-chip ${i <= step ? "bg-green" : "bg-track"}`}
           />
         ))}
       </div>
-      <p className="mt-3 px-1 text-xs font-semibold uppercase tracking-[0.14em] text-muted">
+      <p className="mt-3 text-sm text-muted">
         {eyebrow ?? `Step ${step + 1} of ${total}`}
       </p>
 
       <div className="mt-2 flex-1">
-        <h1 className="px-1 font-display text-[26px] font-bold leading-tight tracking-[-0.02em] text-ink">
+        <h1 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink">
           {title}
         </h1>
         {subtitle ? (
-          <p className="mt-2 px-1 text-sm font-medium text-muted">{subtitle}</p>
+          <p className="mt-2 text-sm font-medium text-muted">{subtitle}</p>
         ) : null}
         <div className="mt-6 space-y-4">{children}</div>
       </div>
@@ -60,7 +60,7 @@ export function WizardShell({
       {error ? (
         <p
           role="alert"
-          className="mt-4 pop !rounded-tile px-4 py-3 text-sm font-medium text-ink shadow-[inset_3px_0_0_var(--ember),var(--shadow-pop)]"
+          className="mt-4 text-sm font-semibold text-ember-text"
         >
           {error}
         </p>
@@ -81,7 +81,7 @@ export function WizardShell({
           type="button"
           onClick={onNext}
           disabled={nextDisabled || busy}
-          className="btn-primary flex-1 px-5 text-sm"
+          className="btn-primary btn-lg flex-1"
         >
           {busy ? "Saving…" : nextLabel}
         </button>

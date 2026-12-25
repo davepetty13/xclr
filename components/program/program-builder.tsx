@@ -133,14 +133,14 @@ export function ProgramBuilder({
   // ---- building moment ----
   if (phase === "building") {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-6 text-center">
+      <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col items-center justify-center px-6 text-center">
         <span
           aria-hidden="true"
           className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-green-soft"
         >
           <span className="h-4 w-4 animate-ping rounded-full bg-green" />
         </span>
-        <h1 className="font-display text-[26px] font-bold leading-tight tracking-[-0.02em] text-ink">
+        <h1 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink">
           Xclr is building your program…
         </h1>
         <p className="mt-3 text-sm font-medium text-muted">
@@ -154,8 +154,8 @@ export function ProgramBuilder({
   // ---- error ----
   if (phase === "error" || !program) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col items-center justify-center px-6 text-center">
-        <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">
+      <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col items-center justify-center px-6 text-center">
+        <h1 className="font-display text-xl font-bold tracking-[-0.02em] text-ink">
           That didn&apos;t work
         </h1>
         <p className="mt-3 text-sm font-medium text-muted">
@@ -181,7 +181,7 @@ export function ProgramBuilder({
           />
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => void saveAndRegenerate()} className="btn-secondary text-sm">
-              Save note &amp; try again
+              Save and retry
             </button>
             <button
               type="button"
@@ -195,12 +195,12 @@ export function ProgramBuilder({
               }}
               className="btn-secondary text-sm"
             >
-              Clear note &amp; try again
+              Clear and retry
             </button>
           </div>
         </div>
         <form action="/auth/signout" method="post" className="mt-6">
-          <button type="submit" className="min-h-10 text-sm font-semibold text-ink underline">
+          <button type="submit" className="min-h-[44px] text-sm font-semibold text-ink underline">
             Leave for now — sign out
           </button>
         </form>
@@ -211,8 +211,8 @@ export function ProgramBuilder({
 
   // ---- preview ----
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col px-4 py-6">
-      <p className="px-1 font-display text-[22px] font-bold tracking-[-0.02em] text-ink">
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col px-[22px] pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-6">
+      <p className="px-1 font-display text-xl font-bold tracking-[-0.02em] text-ink">
         Your program — review &amp; approve
       </p>
       <div className="mt-2">
@@ -262,7 +262,7 @@ export function ProgramBuilder({
                     className="border-b border-hairline py-3 last:border-b-0"
                   >
                     <p className="text-sm font-semibold text-ink">{ex.exercise}</p>
-                    <p className="tnum mt-0.5 text-[13px] text-muted">
+                    <p className="tnum mt-0.5 text-xs text-muted">
                       {(
                         [
                           ex.prescribed_sets != null && ex.rep_scheme
@@ -341,7 +341,7 @@ export function ProgramBuilder({
       {error ? (
         <p
           role="alert"
-          className="mt-4 pop !rounded-tile px-4 py-3 text-sm font-medium text-ink shadow-[inset_3px_0_0_var(--ember),var(--shadow-pop)]"
+          className="mt-4 pop !rounded-tile px-4 py-3 text-sm font-medium text-ink"
         >
           {error}
         </p>
@@ -383,7 +383,7 @@ export function ProgramBuilder({
           type="button"
           onClick={() => void approve()}
           disabled={approving}
-          className="btn-primary btn-primary-green flex-1 px-5 text-sm"
+          className="btn-primary btn-lg flex-1"
         >
           {approving ? "Activating…" : "Approve & activate"}
         </button>

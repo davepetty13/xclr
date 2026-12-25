@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { RowText } from "@/components/app/ui";
 import { deleteMyData } from "@/app/(app)/profile/actions";
 
 // Profile → Your data → "Delete my data and leave Xclr", with an in-app typed
@@ -24,7 +25,7 @@ export function DeleteMyData({ endpoint }: { endpoint?: string } = {}) {
     setOpen(false);
     setText("");
     setError(null);
-    openerRef.current?.focus();
+    setTimeout(() => openerRef.current?.focus(), 0);
   }
 
   async function run() {
@@ -55,26 +56,17 @@ export function DeleteMyData({ endpoint }: { endpoint?: string } = {}) {
   }
 
   return (
-    <div className="glass flex flex-col gap-2.5 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-muted">Remove everything you&apos;ve logged and your account.</p>
-        {!open ? (
-          <button
-            ref={openerRef}
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-expanded={open}
-            className="btn-secondary shrink-0 px-3 text-[13px] text-ember-text"
-          >
-            Delete my data
-          </button>
-        ) : null}
-      </div>
+    <div>
+      {!open ? (
+        <button ref={openerRef} type="button" onClick={() => setOpen(true)} aria-expanded={open} className="row">
+          <RowText tone="danger" title="Delete my data" hint="Removes everything you've logged and your account" />
+        </button>
+      ) : null}
       {open ? (
-        <div role="group" aria-labelledby="del-h" className="flex flex-col gap-2 rounded-tile bg-field p-3">
-          <p id="del-h" className="text-[13px] font-semibold text-ink">
+        <div role="group" aria-labelledby="del-h" className="panel my-2 flex flex-col gap-3 p-4">
+          <p id="del-h" className="text-sm font-semibold text-ink">
             Delete my data and leave Xclr? Food, workouts, weight, sleep, Watch data, photos and coach chats are
-            deleted for good. This can&apos;t be undone — download your data first if you want a copy.
+            deleted for good. This can&apos;t be undone. Download your data first if you want a copy.
           </p>
           <label className="flex flex-col gap-1 text-xs font-semibold text-muted">
             Type DELETE to confirm
@@ -85,18 +77,18 @@ export function DeleteMyData({ endpoint }: { endpoint?: string } = {}) {
               autoCapitalize="characters"
               autoComplete="off"
               spellCheck={false}
-              className="field text-base font-semibold"
+              className="field bg-card font-semibold"
             />
           </label>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={close} disabled={busy} className="btn-secondary min-h-10 text-[13px]">
+            <button type="button" onClick={close} disabled={busy} className="btn-secondary !px-2">
               Keep my data
             </button>
             <button
               type="button"
               onClick={() => void run()}
               disabled={busy || text.trim() !== "DELETE"}
-              className="btn-primary min-h-10 text-[13px]"
+              className="btn-primary !px-2"
             >
               {busy ? "Deleting…" : "Delete and leave"}
             </button>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Chevron, RowText } from "@/components/app/ui";
 import { saveInjury } from "@/app/(app)/workout/plan-actions";
 import { AVOID_OPTIONS, type Avoid } from "@/lib/injury";
 import { addDays } from "@/lib/time";
@@ -67,17 +68,17 @@ export function InjuryPrompt({
 
   if (savedMsg)
     return (
-      <p role="status" tabIndex={-1} ref={statusRef} className="rounded-card bg-green-soft px-4 py-3 text-[13px] font-semibold text-ink">
+      <p role="status" tabIndex={-1} ref={statusRef} className="rounded-card bg-green-soft px-4 py-3 text-sm font-semibold text-ink">
         {savedMsg}
       </p>
     );
 
   return (
-    <section aria-label="Save to your coach notebook" className="glass flex flex-col gap-3 px-4 py-4">
+    <section aria-label="Save to your coach notebook" className="panel flex flex-col gap-3 p-4">
       {note ? <p className="text-xs italic text-muted">“{note}”</p> : null}
       <div>
-        <h3 className="font-display text-[17px] font-bold tracking-[-0.01em] text-ink">Save to your coach notebook?</h3>
-        <p className="mt-0.5 text-[13px] text-muted">
+        <h3 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">Save to your coach notebook?</h3>
+        <p className="mt-0.5 text-xs text-muted">
           Your coach reads the notebook every time it plans. It leaves out what you tick until the date you pick.
         </p>
       </div>
@@ -125,7 +126,7 @@ export function InjuryPrompt({
           />
         </label>
       ) : until ? (
-        <p className="text-[13px] font-semibold text-ink">
+        <p className="text-sm font-semibold text-ink">
           Until {pretty(until)}
           {clamped ? " (at least a week from today)" : ""}
         </p>
@@ -138,9 +139,9 @@ export function InjuryPrompt({
         ))}
       </ChipGroup>
       {!hasConsent ? (
-        <label className="flex min-h-[44px] items-start gap-2 text-[13px] text-ink">
+        <label className="flex min-h-[44px] items-start gap-2 text-xs text-ink">
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 accent-green" />
-          <span>Let Xclr keep health info like this. Only you and your coach see it, and you can delete it in Profile.</span>
+          <span>Let Xclr keep health info like this. Only you and your coach see it, and you can delete it any time under You.</span>
         </label>
       ) : null}
       <div className="flex flex-col gap-2">
@@ -156,7 +157,7 @@ export function InjuryPrompt({
           {error}
         </p>
       ) : null}
-      <p className="text-[11px] text-muted">Your coach plans around it and doesn&apos;t diagnose. If it gets worse, see a doctor or physio.</p>
+      <p className="text-xs text-muted">Your coach plans around it and doesn&apos;t diagnose. If it gets worse, see a doctor or physio.</p>
     </section>
   );
 }
@@ -166,8 +167,11 @@ export function AddInjury({ today, hasConsent, defaultUntil }: { today: string; 
   const [open, setOpen] = useState(false);
   if (!open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className="btn-secondary w-full text-sm">
-        + Add an injury
+      <button type="button" onClick={() => setOpen(true)} className="row">
+        <RowText title="Add an injury" hint="Every plan works around it until the date you pick" />
+        <span className="text-muted">
+          <Chevron />
+        </span>
       </button>
     );
   return (

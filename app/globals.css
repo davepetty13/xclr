@@ -2,93 +2,273 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Xclr design tokens (Master Spec §13, v3 "Glass · Sora" direction).
+/* Xclr design tokens (v4.0 "Black Aurora": claude/Xclr_v4_Black_Aurora.md).
    Hex values live ONLY here — components reference tokens via the Tailwind
-   theme, var(--…), or the component classes below. */
+   theme, var(--…), or the component classes below.
+   Dark is the default. <html data-theme="light"> is light, "auto" follows the
+   phone. The two light blocks below must stay identical. */
 :root {
-  --paper: #f6f3ec;
-  --backdrop-base: #ece7dc;
+  color-scheme: dark;
+  --paper: #050706;
+  --card: #131715; /* anything floating: sheets, menus, toasts */
+  --ink: #f4f1ea;
+  --muted: #a3afa7;
+  --faint: #78847c;
+  --line: #262b28;
+  --hairline: rgba(244, 241, 234, 0.13);
+  --control-border: rgba(244, 241, 234, 0.2);
+  --switch-off: #7a857d; /* off track: 3:1 against the page and sheets */
+  --field: #1d211f; /* something you type in */
+  --segment: #1d211f; /* something you switch */
+  --green: #6fcf97; /* food, progress, done */
+  --green-soft: #12301f;
+  --ember: #f28a68; /* needs attention */
+  --ember-soft: #361b11;
+  --ember-text: #f28a68;
+  --amber: #e9be5a; /* protein, estimates */
+  --amber-soft: #33280f;
+  --amber-text: #e9be5a;
+  --violet: #a99bf0;
+  --bmi-under: #6f9ccb;
+  --bmi-healthy: #57a37a;
+  --bmi-over: #c99a45;
+  --bmi-obese: #c06a4f;
+  --track: #252a27; /* unfilled part of rings and bars */
+  --shadow-pop: 0 0 0 1px rgba(244, 241, 234, 0.1), 0 40px 80px -20px rgba(0, 0, 0, 0.8);
+  --scrim: rgba(0, 0, 0, 0.62);
+  --glow-green-a: #1e9a5c;
+  --glow-green-b: #6fcf97;
+  --glow-ember-a: #e0603a;
+  --glow-ember-b: #f28a68;
+  --glow-a: 0.6;
+  --glow-b: 0.34;
+  --tour-dot: #4a534d;
+  /* exercise figure: light body on a dark stage */
+  --figure: #b9c6bd;
+  --figure-limb: #dbe3dd;
+  --figure-far: #7f8c84;
+  --figure-prop: #f07a52;
+  --figure-prop-dark: #c4532f;
+  --figure-kit: #59645d;
+  --figure-kit-dark: #3e4742;
+  --figure-steel: #aab4ad;
+  --figure-shadow: rgba(0, 0, 0, 0.5);
+  --figure-stage: #1a1f1c;
+  --figure-stage-top: #2a312d;
+
+  /* same in both looks */
+  --radius-card: 28px;
+  --radius-tile: 20px;
+  --radius-chip: 14px;
+  --radius-control: 16px;
+  --radius-mark: 8px;
+  --night: #050706; /* /guide header, always dark */
+  --night-text: #f4f1ea;
+  --night-muted: #c9ccc6;
+  --night-soft: #dde2de;
+  --camera-shade: rgba(5, 7, 6, 0.6);
+  --guide-glow: rgba(30, 154, 92, 0.42);
+  --orb-light: #ffffff;
+  --orb-mid: #6fcf97;
+  --orb-deep: #1e7a4d;
+  --orb-edge: #12502f;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f8f6f0;
   --card: #ffffff;
   --ink: #16211b;
-  --muted: #5a655d; /* darkened in v3 for 4.5:1 contrast on paper */
-  --faint: #9aa49c;
-  --line: #ece7dc;
-  --hairline: rgba(22, 33, 27, 0.08);
-  --control-border: rgba(22, 33, 27, 0.12);
-  --switch-off: #78827a; /* off track: ≥3:1 against white and green-soft */
-  --field: #f7f5f0;
-  --segment: #f1eee7;
-  --green: #1e7a4d; /* nutrition / intake / progress */
-  --green-soft: #e5f1ea;
-  --green-on-dark: #6fcf97;
-  --ember: #e0603a; /* activity / burn / attention */
+  --muted: #56615a;
+  --faint: #7d8880;
+  --line: #dedcd4;
+  --hairline: rgba(22, 33, 27, 0.13);
+  --control-border: rgba(22, 33, 27, 0.2);
+  --switch-off: #78827a;
+  --field: #ebe9e2;
+  --segment: #ebe9e2;
+  --green: #1a7046;
+  --green-soft: #e0efe6;
+  --ember: #c24e2a;
   --ember-soft: #f9e9e1;
-  --ember-text: #c24e2a;
-  --ember-on-dark: #f28a68;
-  --amber: #e0a11b; /* carbs */
+  --ember-text: #a93f1f;
+  --amber: #8a5a00;
   --amber-soft: #fbf0d6;
-  --amber-text: #8a5a00; /* "estimate" / "hold" marks */
-  --violet: #7c6bd6; /* protein bar / fat / sleep / health */
-
-  /* BMI range bar (signup snapshot) — light, calm, never alarming */
+  --amber-text: #8a5a00;
+  --violet: #6555c4;
   --bmi-under: #a9c7e8;
   --bmi-healthy: #8fcba6;
   --bmi-over: #f2c879;
   --bmi-obese: #e8a08a;
-
-  /* top band (ONE per screen: the first row of numbers). v3.6: very light
-     frosted grey instead of the dark MERS-style band, so Xclr has its own look. */
-  --band-text: #16211b;
-  --band-secondary: #4e5a52;
-  --band-label: #5a655d;
-  --band-hairline: rgba(22, 33, 27, 0.09);
-  --band-track: rgba(22, 33, 27, 0.1);
-  --green-on-dark: #1e7a4d; /* progress bar / good numbers inside the band */
-  --ember-on-dark: #c24e2a; /* burn / PR numbers inside the band */
-
-  /* shape */
-  --radius-card: 24px;
-  --radius-band: 22px;
-  --radius-tile: 20px;
-  --radius-chip: 10px;
-  --radius-control: 10px;
-  --radius-mark: 7px;
-  --shadow-card: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(255, 255, 255, 0.6),
-    0 1px 2px rgba(22, 33, 27, 0.05), 0 24px 50px -24px rgba(22, 33, 27, 0.26);
-  --shadow-pop: inset 0 1px 0 #ffffff, 0 2px 6px rgba(31, 31, 35, 0.08),
-    0 40px 80px -20px rgba(20, 20, 24, 0.45);
-  --scrim: rgba(20, 20, 24, 0.34);
-
-  /* exercise demos ("Show move"): code-drawn figure + equipment */
-  --figure: #2a3a31; /* body + near leg */
-  --figure-limb: #3d5045; /* near arm, a touch lighter so it reads over the torso */
-  --figure-far: #7d8a81; /* far-side limbs, lighter for depth */
-  --figure-prop: #e0603a; /* hand-held weights */
+  --track: #e0dfd8;
+  --shadow-pop: 0 0 0 1px rgba(22, 33, 27, 0.06), 0 40px 80px -20px rgba(20, 20, 24, 0.45);
+  --scrim: rgba(20, 20, 24, 0.4);
+  --glow-green-a: #7ad6a1;
+  --glow-green-b: #b4e8c8;
+  --glow-ember-a: #f2a488;
+  --glow-ember-b: #f8cdbd;
+  --glow-a: 0.55;
+  --glow-b: 0.55;
+  --tour-dot: #cfcbc2;
+  --figure: #2a3a31;
+  --figure-limb: #3d5045;
+  --figure-far: #7d8a81;
+  --figure-prop: #e0603a;
   --figure-prop-dark: #b4421f;
-  --figure-kit: #d3d4cd; /* benches, boxes, machines */
+  --figure-kit: #d3d4cd;
   --figure-kit-dark: #9fa59d;
-  --figure-steel: #6b716d; /* bars, cables, handles */
+  --figure-steel: #6b716d;
   --figure-shadow: rgba(22, 33, 27, 0.16);
-  --figure-stage: #eef0ed;
-
-  /* welcome tour + /guide (v3.15) */
-  --tour-dot: #cfcbc2; /* inactive step dot */
-  --night: #0b0b0c; /* /guide dark header */
-  --night-text: #f4f1ea;
-  --night-muted: #c9ccc6;
-  --night-soft: #dde2de;
-  --ember-glow: rgba(224, 96, 58, 0.32);
+  --figure-stage: #e6e9e4;
+  --figure-stage-top: #ffffff;
 }
 
+@media (prefers-color-scheme: light) {
+  :root[data-theme="auto"] {
+    color-scheme: light;
+    --paper: #f8f6f0;
+    --card: #ffffff;
+    --ink: #16211b;
+    --muted: #56615a;
+    --faint: #7d8880;
+    --line: #dedcd4;
+    --hairline: rgba(22, 33, 27, 0.13);
+    --control-border: rgba(22, 33, 27, 0.2);
+    --switch-off: #78827a;
+    --field: #ebe9e2;
+    --segment: #ebe9e2;
+    --green: #1a7046;
+    --green-soft: #e0efe6;
+    --ember: #c24e2a;
+    --ember-soft: #f9e9e1;
+    --ember-text: #a93f1f;
+    --amber: #8a5a00;
+    --amber-soft: #fbf0d6;
+    --amber-text: #8a5a00;
+    --violet: #6555c4;
+    --bmi-under: #a9c7e8;
+    --bmi-healthy: #8fcba6;
+    --bmi-over: #f2c879;
+    --bmi-obese: #e8a08a;
+    --track: #e0dfd8;
+    --shadow-pop: 0 0 0 1px rgba(22, 33, 27, 0.06), 0 40px 80px -20px rgba(20, 20, 24, 0.45);
+    --scrim: rgba(20, 20, 24, 0.4);
+    --glow-green-a: #7ad6a1;
+    --glow-green-b: #b4e8c8;
+    --glow-ember-a: #f2a488;
+    --glow-ember-b: #f8cdbd;
+    --glow-a: 0.55;
+    --glow-b: 0.55;
+    --tour-dot: #cfcbc2;
+    --figure: #2a3a31;
+    --figure-limb: #3d5045;
+    --figure-far: #7d8a81;
+    --figure-prop: #e0603a;
+    --figure-prop-dark: #b4421f;
+    --figure-kit: #d3d4cd;
+    --figure-kit-dark: #9fa59d;
+    --figure-steel: #6b716d;
+    --figure-shadow: rgba(22, 33, 27, 0.16);
+    --figure-stage: #e6e9e4;
+    --figure-stage-top: #ffffff;
+  }
+}
+
+html {
+  background: var(--paper);
+}
 body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
-  background: radial-gradient(60% 45% at 10% 6%, #ffffff 0, transparent 70%),
-    radial-gradient(50% 45% at 95% 85%, rgba(30, 122, 77, 0.16), transparent 70%),
-    radial-gradient(45% 40% at 85% 12%, rgba(224, 96, 58, 0.12), transparent 70%),
-    var(--backdrop-base);
-  background-attachment: fixed;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+}
+
+/* ── The glow: one colour per screen, only at the top. Drifts slowly; stands
+   still with Reduce Motion. Sits behind everything (html paints the page). ── */
+.aurora {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: -1;
+  height: 330px;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(#000 35%, transparent);
+  mask-image: linear-gradient(#000 35%, transparent);
+}
+.aurora > span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(38px);
+}
+.aurora > span:first-child {
+  left: -22%;
+  top: -44px;
+  width: 96%;
+  height: 96px;
+  transform: rotate(-20deg);
+  opacity: var(--glow-a);
+  background: var(--glow-green-a);
+  animation: drift-a 16s ease-in-out infinite;
+}
+.aurora > span:last-child {
+  left: 38%;
+  top: -34px;
+  width: 84%;
+  height: 54px;
+  transform: rotate(-14deg);
+  opacity: var(--glow-b);
+  background: var(--glow-green-b);
+  animation: drift-b 16s ease-in-out -5s infinite;
+}
+.aurora[data-tone="ember"] > span:first-child {
+  background: var(--glow-ember-a);
+}
+.aurora[data-tone="ember"] > span:last-child {
+  background: var(--glow-ember-b);
+}
+@keyframes drift-a {
+  0%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  50% {
+    translate: 14% 16px;
+    scale: 1.12 1.25;
+  }
+}
+@keyframes drift-b {
+  0%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  50% {
+    translate: -18% 22px;
+    scale: 1.2 1.1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora > span {
+    animation: none !important;
+  }
+}
+
+/* The strip behind the phone's clock: solid as soon as the page scrolls. */
+.clock-strip {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 25;
+  height: env(safe-area-inset-top);
+  background: var(--paper);
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.clock-strip[data-on="true"] {
+  opacity: 1;
 }
 
 /* Welcome tour: each card fades in a touch. Off with Reduce Motion. */
@@ -117,153 +297,111 @@ body {
 }
 
 @layer components {
-  /* Frosted card on the page. No backdrop blur (it traps pop-ups). */
+  /* A section on the page: a thin line above it, no box. */
   .glass {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.82));
-    border-radius: var(--radius-card);
-    box-shadow: var(--shadow-card);
+    border-top: 1px solid var(--hairline);
+    padding-inline: 0 !important;
   }
 
-  /* The one top band per screen (light frosted grey since v3.6). */
-  .band {
-    position: relative;
-    overflow: hidden;
-    color: var(--band-text);
-    border-radius: var(--radius-band);
-    background: linear-gradient(180deg, rgba(244, 245, 243, 0.97), rgba(231, 233, 230, 0.92));
-    box-shadow: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(255, 255, 255, 0.7),
-      0 1px 2px rgba(22, 33, 27, 0.06), 0 24px 50px -26px rgba(22, 33, 27, 0.3);
-  }
-  .band::before {
-    content: "";
-    position: absolute;
-    right: -90px;
-    bottom: -150px;
-    width: 380px;
-    height: 280px;
-    background: radial-gradient(closest-side, rgba(30, 122, 77, 0.12), transparent);
-    pointer-events: none;
-  }
-  .band > * {
-    position: relative;
-  }
-  .band-edge {
-    box-shadow: inset 3px 0 0 var(--ember);
+  /* A filled panel: something to answer, type in or switch. */
+  .panel {
+    border-radius: var(--radius-tile);
+    background: var(--segment);
   }
 
-  /* The weekly coach plan card (Today / Train): the one dark surface, so a
-     new plan is impossible to miss. Not a number band. */
+  /* The coach speaking up (new plan, "how does it feel?"). */
   .coach-card {
-    position: relative;
-    overflow: hidden;
-    color: #f4f1ea;
-    border-radius: var(--radius-band);
-    background: radial-gradient(130% 150% at 0% 0%, #2b3a31 0, #1a2720 45%, #101712 100%);
-    box-shadow: inset 3px 0 0 var(--ember), 0 24px 44px -24px rgba(16, 23, 18, 0.6);
-  }
-  .coach-card::before {
-    content: "";
-    position: absolute;
-    right: -70px;
-    bottom: -110px;
-    width: 260px;
-    height: 220px;
-    background: radial-gradient(closest-side, rgba(224, 96, 58, 0.38), transparent);
-    pointer-events: none;
-  }
-  .coach-card > * {
-    position: relative;
+    color: var(--ink);
+    border-radius: var(--radius-tile);
+    background: var(--segment);
   }
   .coach-card .coach-label {
-    color: #a9b4ac;
+    color: var(--muted);
   }
   .coach-card .coach-sub {
-    color: #d5dbd6;
+    color: var(--ink);
   }
   .coach-card .coach-chip {
-    background: rgba(244, 241, 234, 0.12);
+    background: var(--hairline);
     border-radius: var(--radius-mark);
   }
   .coach-card .coach-error {
-    color: #f6a98f;
-  }
-  .btn-on-dark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 48px;
-    padding: 0 18px;
-    border-radius: var(--radius-control);
-    background: #ffffff;
-    color: var(--ink);
-    font-weight: 700;
-    box-shadow: inset 3px 0 0 var(--ember);
-  }
-  .btn-ghost-on-dark {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 48px;
-    padding: 0 14px;
-    border-radius: var(--radius-control);
-    border: 1px solid rgba(244, 241, 234, 0.3);
-    color: #f4f1ea;
-    font-weight: 700;
-  }
-  .btn-on-dark:disabled,
-  .btn-ghost-on-dark:disabled {
-    opacity: 0.55;
+    color: var(--ember-text);
   }
 
-  /* Solid surfaces for anything floating: sheets, pop-ups, menus, toasts, nav. */
+  /* The coach's mark. */
+  .orb {
+    display: block;
+    flex: none;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, var(--orb-light), var(--orb-mid) 38%, var(--orb-deep) 76%, var(--orb-edge));
+  }
+
+  /* Solid surfaces for anything floating: sheets, pop-ups, menus, toasts. */
   .pop {
     background: var(--card);
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-pop);
   }
 
-  /* Buttons: ink primary with a rationed accent edge; white secondary. */
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 0 16px;
-    border-radius: var(--radius-control);
-    background: var(--ink);
-    color: #ffffff;
-    font-weight: 700;
-    box-shadow: inset 3px 0 0 var(--ember);
-  }
-  .btn-primary-green {
-    box-shadow: inset 3px 0 0 var(--green);
-  }
+  /* Two buttons, everywhere: the main one and the quiet one. */
+  .btn-primary,
   .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 44px;
-    padding: 0 16px;
+    min-height: 48px;
+    padding: 0 18px;
     border-radius: var(--radius-control);
-    background: var(--card);
+    font-weight: 700;
+    text-align: center;
+  }
+  .btn-primary {
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .btn-secondary {
+    border: 1px solid var(--control-border);
     color: var(--ink);
     font-weight: 600;
-    border: 1px solid var(--control-border);
+  }
+  .btn-lg {
+    min-height: 56px;
+    border-radius: 18px;
   }
   .btn-primary:disabled,
   .btn-secondary:disabled {
     opacity: 0.55;
   }
+  /* On the camera view, which is always dark. */
+  .btn-camera {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+    border-radius: var(--radius-control);
+    background: var(--night-text);
+    color: var(--night);
+    font-weight: 700;
+  }
+  /* A quiet green word you can tap. */
+  .btn-text {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-weight: 700;
+    color: var(--green);
+  }
 
-  /* Plain-word tabs: active = ink 700 + 2px underline + 6px ember dot. */
+  /* Tabs: plain words, the current one underlined. */
   .tab {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     min-height: 44px;
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 500;
     color: var(--muted);
   }
@@ -273,22 +411,57 @@ body {
     color: var(--ink);
     box-shadow: inset 0 -2px 0 var(--ink);
   }
-  .tab[aria-selected="true"]::before,
-  .tab[aria-current="page"]::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--ember);
+
+  /* Pick one of a few. */
+  .seg {
+    display: flex;
+    padding: 3px;
+    border-radius: var(--radius-control);
+    background: var(--segment);
+  }
+  .seg > button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 6px;
+    border-radius: 13px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  .seg > button[aria-pressed="true"],
+  .seg > button[aria-checked="true"],
+  .seg > button[aria-selected="true"] {
+    background: var(--ink);
+    color: var(--paper);
+    font-weight: 700;
   }
 
-  /* Small status marks (7px corners, not round pills). */
+  /* A list row. */
+  .row {
+    display: flex;
+    width: 100%;
+    min-height: 56px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 0;
+    text-align: left;
+    color: var(--ink);
+    border-top: 1px solid var(--hairline);
+  }
+  .rows > :first-child.row,
+  .rows > :first-child > .row {
+    border-top: 0;
+  }
+
+  /* Small status marks. */
   .mark {
     display: inline-flex;
     align-items: center;
-    padding: 3px 7px;
+    padding: 3px 8px;
     border-radius: var(--radius-mark);
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700;
   }
   .mark-green {
@@ -304,13 +477,61 @@ body {
     color: var(--muted);
   }
 
-  /* Inputs */
+  /* Inputs. 16px text so iPhone doesn't zoom in when you tap one. */
   .field {
-    min-height: 44px;
-    border-radius: 12px;
-    border: 1px solid var(--control-border);
-    background: var(--field);
-    padding: 0 12px;
+    min-height: 48px;
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
+    background-color: var(--field);
+    padding: 0 14px;
     color: var(--ink);
+  }
+  input.field,
+  select.field,
+  textarea.field,
+  .field input {
+    font-size: 16px !important;
+  }
+  .pop .field,
+  .panel .field {
+    border-color: var(--control-border);
+    background-color: var(--card);
+  }
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+/* An input inside a field: the field shows the focus, not a box in a box. */
+.field :where(input):focus-visible {
+  outline: none;
+}
+.field:has(:where(input):focus-visible) {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Inside a workout (one exercise, rest, finish) the Train title, tabs, days and
+   the lists under them step aside; the screen is just the set in front of you. */
+body:has([data-view="focus"]) [data-train-chrome] {
+  display: none !important;
+}
+
+/* The smallest phones (320 px): buttons keep to one line. */
+@media (max-width: 350px) {
+  .seg > button {
+    padding: 0 3px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .btn-primary,
+  .btn-secondary {
+    padding: 0 10px;
+    font-size: 14px;
   }
 }

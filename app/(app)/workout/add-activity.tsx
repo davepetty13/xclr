@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { logActivity } from "./actions";
 import { ACTIVITY_DAYS_BACK, ACTIVITY_TYPES, EFFORTS } from "@/lib/day-edits";
 import { addDays, prettyDate } from "@/lib/time";
+import { Chevron, RowText } from "@/components/app/ui";
 import { ErrorLine, Sheet, SheetField, sheetInput } from "./sheet";
 
 type Effort = (typeof EFFORTS)[number]["value"];
 
-// "+ Add activity" on Train: a manual extra workout (badminton, a run…) for
+// "Add activity" on Train: a manual extra workout (badminton, a run…) for
 // today or a recent day. Saved as its own session; no AI, nothing estimated.
 export function AddActivity({ today, startOpen = false }: { today: string; startOpen?: boolean }) {
   const router = useRouter();
@@ -27,8 +28,7 @@ export function AddActivity({ today, startOpen = false }: { today: string; start
   const [saved, setSaved] = useState<string | null>(null);
 
   const days = Array.from({ length: ACTIVITY_DAYS_BACK + 1 }, (_, i) => addDays(today, -i));
-  const dayLabel = (d: string, i: number) =>
-    i === 0 ? `Today · ${prettyDate(d)}` : i === 1 ? `Yesterday · ${prettyDate(d)}` : prettyDate(d);
+  const dayLabel = (d: string, i: number) => (i === 0 ? "Today" : i === 1 ? "Yesterday" : prettyDate(d));
 
   function close() {
     setOpen(false);
@@ -64,25 +64,24 @@ export function AddActivity({ today, startOpen = false }: { today: string; start
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <button
-          ref={btnRef}
-          type="button"
-          aria-haspopup="dialog"
-          onClick={() => {
-            setSaved(null);
-            setOpen(true);
-          }}
-          className="btn-secondary px-4 text-[13px]"
-        >
-          + Add activity
-        </button>
-        {saved ? (
-          <p role="status" className="text-xs font-semibold text-green">
-            {saved}
-          </p>
-        ) : null}
-      </div>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setSaved(null);
+          setOpen(true);
+        }}
+        className="row"
+      >
+        <RowText title="Add activity" hint={saved ? <span className="font-semibold text-green">{saved}</span> : "Run, basketball, anything extra"} />
+        <span className="text-muted">
+          <Chevron />
+        </span>
+      </button>
+      <p role="status" className="sr-only">
+        {saved}
+      </p>
       {open ? (
         <Sheet title="Add activity" onClose={close} returnFocus={btnRef}>
           <SheetField label="What did you do?">
@@ -155,7 +154,7 @@ export function AddActivity({ today, startOpen = false }: { today: string; start
               className={sheetInput}
             />
           </SheetField>
-          <p className="rounded-[14px] bg-field px-3 py-2.5 text-xs leading-snug text-muted">
+          <p className="rounded-control bg-field px-3 py-2.5 text-xs leading-snug text-muted">
             Counts toward this week. Your coach sees it in the weekly review. If your Watch already logged it, it
             shows up on its own — no need to add it twice.
           </p>
@@ -164,7 +163,7 @@ export function AddActivity({ today, startOpen = false }: { today: string; start
             type="button"
             disabled={busy}
             onClick={() => void save()}
-            className="btn-primary btn-primary-green w-full text-[15px]"
+            className="btn-primary w-full text-sm"
           >
             {busy ? "Saving…" : "Save activity"}
           </button>

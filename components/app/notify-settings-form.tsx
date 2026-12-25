@@ -212,7 +212,7 @@ export function NotifySettingsForm({
     <div key={r.on} className={`flex min-h-[56px] items-center gap-2.5 py-2 ${last ? "" : "border-b border-hairline"}`}>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-ink">{r.title}</p>
-        {r.hint ? <p className="text-[11px] text-muted">{r.hint}</p> : null}
+        {r.hint ? <p className="text-xs text-muted">{r.hint}</p> : null}
       </div>
       {r.time ? (
         <select
@@ -220,7 +220,7 @@ export function NotifySettingsForm({
           value={prefs[r.time]}
           disabled={!prefs[r.on]}
           onChange={(e) => void save({ ...prefs, [r.time as TimeKey]: e.target.value })}
-          className="tnum min-h-10 rounded-control border border-control-border bg-card px-1.5 text-xs font-semibold text-ink disabled:opacity-55"
+          className="tnum min-h-[44px] rounded-control border border-control-border bg-card px-1.5 text-xs font-semibold text-ink disabled:opacity-55"
         >
           {TIME_OPTIONS.map((t) => (
             <option key={t.value} value={t.value}>
@@ -239,8 +239,8 @@ export function NotifySettingsForm({
     <>
       <section className="flex items-center gap-2.5 rounded-tile bg-green-soft px-3.5 py-2.5">
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-bold text-ink">Allow on this phone</p>
-          <p className="text-[11px] text-muted">{pushLine}</p>
+          <p className="text-sm font-bold text-ink">Allow on this phone</p>
+          <p className="text-xs text-muted">{pushLine}</p>
         </div>
         <Switch
           on={push === "on"}
@@ -251,13 +251,13 @@ export function NotifySettingsForm({
         />
       </section>
       {push === "needs-home" ? (
-        <p className="px-1 text-xs text-muted">
+        <p className="text-xs text-muted">
           iPhone only allows notifications for web apps opened from the Home Screen (iOS 16.4 or later). In Safari, tap
           Share → Add to Home Screen, then open Xclr from that icon and come back here.
         </p>
       ) : null}
       {push === "on" ? (
-        <button type="button" onClick={() => void test()} disabled={busy} className="btn-secondary self-start text-[13px]">
+        <button type="button" onClick={() => void test()} disabled={busy} className="btn-secondary self-start text-sm">
           Send a test
         </button>
       ) : null}
@@ -281,12 +281,12 @@ export function NotifySettingsForm({
           Watch &amp; activity
         </h2>
         {WATCH_ROWS.map((r, i) => row(r, i === WATCH_ROWS.length - 1))}
-        <p className="pb-2.5 text-[11px] text-muted">
+        <p className="pb-2.5 text-xs text-muted">
           These need Watch &amp; phone sync. Each goes out once a day at most, and only if it&apos;s still true.
         </p>
       </section>
 
-      <label className="flex items-center gap-2 px-1 text-[13px] font-semibold text-muted">
+      <label className="flex items-center gap-2 text-sm font-semibold text-muted">
         Quiet hours
         <select
           value={quiet}
@@ -294,7 +294,7 @@ export function NotifySettingsForm({
             const o = QUIET_OPTIONS.find((x) => x.value === e.target.value);
             if (o) void save({ ...prefs, quiet_start: o.start, quiet_end: o.end });
           }}
-          className="field min-h-10 flex-1 text-[13px] text-ink"
+          className="field min-h-[44px] flex-1 text-sm text-ink"
         >
           {quiet === "custom" ? <option value="custom">Custom</option> : null}
           {QUIET_OPTIONS.map((o) => (
@@ -304,12 +304,12 @@ export function NotifySettingsForm({
           ))}
         </select>
       </label>
-      <p className="-mt-1 px-1 text-xs text-muted">
+      <p className="-mt-1 text-xs text-muted">
         In quiet hours nothing buzzes your phone; reminders still land in the bell. Each one only fires if it&apos;s
         still true.
       </p>
 
-      <p aria-live="polite" className="px-1 text-xs font-semibold empty:hidden">
+      <p aria-live="polite" className="text-xs font-semibold empty:hidden">
         {msg ? <span className={msg.bad ? "text-ember-text" : "text-green"}>{msg.text}</span> : null}
       </p>
     </>

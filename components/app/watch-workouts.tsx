@@ -15,24 +15,21 @@ export async function WatchWorkouts({ userId, tz }: { userId: string; tz: string
   if (!data?.length) return null;
 
   return (
-    <section aria-labelledby="watch-h" className="glass px-4 py-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="watch-h" className="text-sm font-bold text-ink">
-          Extra activity
-        </h2>
-        <span className="text-[11px] text-muted">From your Watch · last 2 weeks</span>
-      </div>
+    <section aria-labelledby="watch-h">
+      <h2 id="watch-h" className="text-xs font-semibold text-muted">
+        From your watch · last 2 weeks
+      </h2>
       <ul className="mt-1">
         {data.map((w) => (
           <li
             key={w.id as string}
-            className="flex min-h-[44px] items-center justify-between gap-3 border-b border-hairline py-1.5 last:border-b-0"
+            className="flex min-h-[44px] items-center justify-between gap-3 border-b border-hairline py-2 last:border-b-0"
           >
-            <span className="text-sm font-semibold text-ink">
+            <span className="text-base font-semibold text-ink">
               {w.kind as string}
-              <span className="font-normal text-muted"> · {prettyDate(localDate(tz, new Date(w.started_at as string)))}</span>
+              <span className="block text-xs font-normal text-muted">{prettyDate(localDate(tz, new Date(w.started_at as string)))}</span>
             </span>
-            <span className="tnum shrink-0 text-xs text-muted">
+            <span className="tnum shrink-0 text-sm text-muted">
               {[
                 w.minutes != null ? `${w.minutes} min` : null,
                 w.kcal != null ? `${w.kcal} kcal` : null,

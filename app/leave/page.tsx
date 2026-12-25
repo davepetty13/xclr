@@ -29,16 +29,16 @@ export default async function LeavePage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-3.5 px-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-env(safe-area-inset-top))] w-full max-w-md flex-col justify-center gap-3.5 px-6">
       <XclrMark />
-      <h1 className="font-display text-[26px] font-bold tracking-[-0.02em] text-ink">Delete my data</h1>
+      <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">Delete my data</h1>
       {failed ? (
-        <p className="text-[15px] leading-normal text-band-secondary">
+        <p className="text-sm leading-normal text-muted">
           Xclr couldn&apos;t check your access just now. Try again in a minute.
         </p>
       ) : (
         <>
-          <p className="text-[15px] leading-normal text-band-secondary">
+          <p className="text-sm leading-normal text-muted">
             Your access is paused, but your data is yours. You can delete everything you logged in Xclr and your
             account here.
           </p>

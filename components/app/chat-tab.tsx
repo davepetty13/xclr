@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { logFromLibrary, sendChatMessage, type ChatMode, type ChatResult } from "@/app/(app)/chat/actions";
+import { radioKeys } from "@/components/app/a11y";
+import { Orb } from "@/components/app/ui";
 import { ChatCards, type WeightUnit } from "@/components/app/chat-cards";
 import type { ChatCard } from "@/lib/chat-library";
 
@@ -11,7 +13,7 @@ export type Msg =
   | { role: "user"; text: string }
   | { role: "coach"; id: string | null; text: string; cards: ChatCard[] };
 
-export type QuickChip = { id: string; label: string };
+export type QuickChip = { id: string; label: string; serving: string | null };
 
 // This month's AI use, passed only at ≥80% of the limit (never for the owner).
 export type CoachUseNote = { pct: number; limited: boolean; message: string };
@@ -24,6 +26,7 @@ export function ChatTab({
   initialMessages = [],
   today,
   initialTotals,
+  targets,
   unit = "kg",
   coachUse = null,
 }: {
@@ -34,6 +37,7 @@ export function ChatTab({
   initialMessages?: Msg[];
   today: string;
   initialTotals: { kcal: number; protein: number };
+  targets: { kcal: number; protein: number };
   unit?: WeightUnit;
   coachUse?: CoachUseNote | null;
 }) {
@@ -132,87 +136,103 @@ export function ChatTab({
 
   function logChip(chip: QuickChip) {
     if (busy) return;
-    void run(chip.label, () => logFromLibrary(chip.id, null));
+    void run(chip.serving ? `${chip.label} ${chip.serving}` : chip.label, () => logFromLibrary(chip.id, null));
   }
 
+  const kcalLeft = Math.round(targets.kcal - totals.kcal);
+  const proteinLeft = Math.round(targets.protein - totals.protein);
+
   return (
-    <main className="flex min-h-[calc(100dvh-5rem-env(safe-area-inset-bottom))] flex-col">
-      <header className="flex items-start justify-between gap-3 px-5 pb-2 pt-5">
-        <div>
-          <h1 className="font-display text-[22px] font-bold tracking-[-0.02em] text-ink">{coachName}</h1>
-          <p className="mt-0.5 text-xs text-muted">Logs save instantly. Questions go to your coach.</p>
+    <main className="flex min-h-[calc(100dvh-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] flex-col">
+      {/* Stays at the top while the chat scrolls, with its own glow. */}
+      <header className="sticky top-0 z-10 mt-[calc(-1*env(safe-area-inset-top))] overflow-hidden bg-paper pt-[env(safe-area-inset-top)]">
+        <div className="aurora !z-0 !h-full" data-tone="green" aria-hidden="true">
+          <span />
+          <span />
         </div>
-        <span className="mark mark-neutral tnum mt-1 shrink-0">
-          {Math.round(totals.kcal).toLocaleString("en-US")} kcal · {Math.round(totals.protein)} g P
-        </span>
+        <div className="relative flex min-h-[72px] items-center justify-between gap-3 px-[22px] py-3">
+          <h1 className="flex min-w-0 items-center gap-3 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+            <Orb size={34} />
+            <span className="min-w-0 break-words">{coachName}</span>
+          </h1>
+          <p className="tnum shrink-0 text-right text-xs text-ink">
+            {kcalLeft >= 0 ? `${kcalLeft.toLocaleString("en-US")} kcal left` : `${(-kcalLeft).toLocaleString("en-US")} kcal over`}
+            <br />
+            {proteinLeft > 0 ? `${proteinLeft} g protein to go` : "Protein done"}
+          </p>
+        </div>
       </header>
 
-      <div className="flex flex-1 flex-col gap-2.5 px-4 pb-4 pt-1.5">
+      <div className="flex flex-1 flex-col gap-4 px-[22px] pb-4 pt-2">
         {messages.length === 0 ? (
-          <div className="glass p-4">
-            <p className="text-sm font-medium text-ink">
-              Hey {firstName}, tell me what you ate, your weight, or how you slept, in plain words.
-            </p>
-            <p className="mt-1 text-sm text-muted">
-              e.g. &ldquo;weight 71.75, brunch: 1 cup adobo and 2 eggs&rdquo;. Switch to Ask for questions.
-            </p>
+          <div className="flex items-start gap-3">
+            <Orb />
+            <div className="min-w-0">
+              <p className="text-sm text-ink">Hey {firstName}, tell me what you ate, your weight, or how you slept, in plain words.</p>
+              <p className="mt-1 text-sm text-muted">
+                e.g. &ldquo;weight 71.75, brunch: 1 cup adobo and 2 eggs&rdquo;. Logs save right away. Switch to Ask a question for anything
+                else.
+              </p>
+            </div>
           </div>
         ) : null}
 
         {messages.map((m, i) =>
           m.role === "user" ? (
             <div key={i} className="flex justify-end">
-              <p className="max-w-[78%] whitespace-pre-wrap rounded-[18px_18px_6px_18px] bg-ink px-3.5 py-2.5 text-sm text-card">
+              <p className="max-w-[82%] whitespace-pre-wrap rounded-tile !rounded-br-mark bg-ink px-4 py-2.5 text-sm text-paper">
                 {m.text}
               </p>
             </div>
           ) : (
-            <div key={i} className="flex flex-col gap-2.5">
-              <ChatCards cards={m.cards} messageId={m.id} today={today} unit={unit} />
-              {m.text ? (
-                <div className="glass max-w-[86%] self-start !rounded-[18px_18px_18px_6px] px-3.5 py-2.5 text-sm leading-[1.45] text-ink shadow-[inset_3px_0_0_var(--green),var(--shadow-card)]">
-                  <p className="mb-0.5 text-[11px] font-bold text-green">{coachName}</p>
-                  <p className="whitespace-pre-wrap">{m.text}</p>
-                </div>
-              ) : null}
+            <div key={i} className="flex items-start gap-3">
+              <Orb />
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                {m.text ? (
+                  <p className="whitespace-pre-wrap pt-0.5 text-sm text-ink">
+                    <span className="sr-only">{coachName}: </span>
+                    {m.text}
+                  </p>
+                ) : null}
+                <ChatCards cards={m.cards} messageId={m.id} today={today} unit={unit} />
+              </div>
             </div>
           )
         )}
         {busy ? (
-          <div className="flex justify-start" aria-live="polite">
-            <p className="glass !rounded-[18px_18px_18px_6px] px-3.5 py-2.5 text-sm font-medium text-muted">
-              {coachName} is on it…
-            </p>
+          <div className="flex items-center gap-3" aria-live="polite">
+            <Orb />
+            <p className="text-sm text-muted">{coachName} is on it…</p>
           </div>
         ) : null}
         <div ref={endRef} />
 
         {limitMsg ? <CoachLimit message={limitMsg} pct={Math.max(100, coachUse?.pct ?? 100)} /> : null}
         {!limitMsg && coachUse ? (
-          <p className="px-1 text-xs text-muted">
+          <p className="text-xs text-muted">
             You&apos;ve used <span className="tnum font-semibold text-ink">{coachUse.pct}%</span> of this month&apos;s
             coach limit. Logging saved meals and quick logs doesn&apos;t use it.
           </p>
         ) : null}
 
         {error ? (
-          <p role="alert" className="pop px-4 py-3 text-sm font-medium text-ink shadow-[inset_3px_0_0_var(--ember),var(--shadow-pop)]">
+          <p role="alert" className="text-sm font-semibold text-ember-text">
             {error}
           </p>
         ) : null}
       </div>
 
       {/* Composer: solid bar pinned right above the bottom nav (nav is h-20 + safe area). */}
-      <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-2 bg-card px-4 py-2.5 shadow-[0_-1px_0_var(--hairline)]">
-        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none]">
+      <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-2 border-t border-hairline bg-paper px-4 pb-3 pt-3">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
           {quickChips.map((chip) => (
             <button
               key={chip.id}
               type="button"
               disabled={busy}
               onClick={() => logChip(chip)}
-              aria-label={`Log ${chip.label}`}
-              className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-control-border bg-card px-2.5 text-xs font-semibold text-ink disabled:opacity-50"
+              aria-label={`Log ${chip.label}${chip.serving ? `, ${chip.serving}` : ""}`}
+              className="btn-secondary !min-h-[44px] shrink-0 whitespace-nowrap !px-3.5 text-sm"
             >
               {chip.label}
             </button>
@@ -224,10 +244,18 @@ export function ChatTab({
               setInput("weight ");
               inputRef.current?.focus();
             }}
-            className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-control-border bg-card px-2.5 text-xs font-semibold text-ink"
+            className="btn-secondary !min-h-[44px] shrink-0 whitespace-nowrap !px-3.5 text-sm"
           >
             Weight
           </button>
+        </div>
+
+        <div role="radiogroup" aria-label="Message type" className="seg" onKeyDown={radioKeys(["log", "ask"] as const, mode, setMode)}>
+          {(["log", "ask"] as const).map((m) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1} onClick={() => setMode(m)}>
+              {m === "log" ? "Log something" : "Ask a question"}
+            </button>
+          ))}
         </div>
 
         <form
@@ -237,69 +265,29 @@ export function ChatTab({
           }}
           className="flex items-center gap-2"
         >
-          <div role="radiogroup" aria-label="Message type" className="flex shrink-0 rounded-control bg-segment p-0.5">
-            {(["log", "ask"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => setMode(m)}
-                className={`min-h-[44px] rounded-lg px-3 text-xs transition-colors ${
-                  mode === m ? "bg-ink font-bold text-card" : "font-semibold text-muted"
-                }`}
-              >
-                {m === "log" ? "Log" : "Ask"}
-              </button>
-            ))}
-          </div>
-          <Link
-            href="/photo"
-            aria-label="Add a photo"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-control-border bg-card text-ink"
-          >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
+          <Link href="/photo" aria-label="Add a photo" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-control bg-segment text-ink">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
           </Link>
-          <label className="field flex min-w-0 flex-1 items-center gap-1 !pl-3 !pr-0.5 focus-within:border-green">
+          <label className="field flex min-h-[52px] min-w-0 flex-1 items-center gap-1 !pl-4 !pr-1 focus-within:border-green">
             <span className="sr-only">Message</span>
             <input
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={mode === "log" ? "What did you eat?" : "Ask your coach anything"}
-              className="tnum min-h-[42px] min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+              placeholder={mode === "log" ? "What did you eat?" : "Ask your coach"}
+              className="tnum min-h-[44px] min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
             />
             <button
               type="submit"
               aria-label="Send"
               disabled={busy || !input.trim()}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] bg-green text-card disabled:opacity-50"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-control bg-ink text-paper disabled:opacity-50"
             >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 12h14M13 6l6 6-6 6" />
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 19V5M6 11l6-6 6 6" />
               </svg>
             </button>
           </label>
@@ -314,18 +302,18 @@ function CoachLimit({ message, pct }: { message: string; pct: number }) {
   const [head, ...rest] = message.split(". ");
   return (
     <div className="flex flex-col gap-2.5" role="status">
-      <section className="flex flex-col gap-1.5 rounded-tile bg-amber-soft px-[15px] py-[13px] text-amber-text">
-        <h2 className="text-[15px] font-bold text-ink">{head}</h2>
-        <p className="text-[13px] leading-[1.45]">{rest.join(". ")}</p>
+      <section className="flex flex-col gap-1.5 rounded-tile bg-amber-soft p-4 text-amber-text">
+        <h2 className="text-sm font-bold text-ink">{head}</h2>
+        <p className="text-sm">{rest.join(". ")}</p>
       </section>
-      <section className="glass flex items-center justify-between gap-3 px-3.5 py-3">
+      <section className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs text-muted">Coach use this month</p>
           <p className="tnum font-display text-lg font-bold text-ink">
             {pct}%<span className="text-xs font-normal text-muted"> of your limit</span>
           </p>
         </div>
-        <div className="h-2 w-[110px] shrink-0 rounded bg-band-track" aria-hidden="true">
+        <div className="h-2 w-[110px] shrink-0 rounded bg-track" aria-hidden="true">
           <div className="h-2 rounded bg-ember-text" style={{ width: `${Math.min(100, pct)}%` }} />
         </div>
       </section>

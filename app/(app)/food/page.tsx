@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { FoodTab } from "@/components/app/food-tab";
 import { getUserTz } from "@/lib/goal-change";
-import { todayWindow } from "@/lib/time";
+import { TopActions } from "@/components/app/top-actions";
+import { mealForLocalTime, todayWindow } from "@/lib/time";
 import { getCurrentUser } from "@/lib/session";
 
 export default async function FoodPage() {
@@ -45,6 +46,8 @@ export default async function FoodPage() {
     <FoodTab
       userId={user.id}
       dateLabel={dateLabel}
+      defaultMeal={mealForLocalTime(new Date(), tz)}
+      topActions={<TopActions />}
       loadError={!!foodsError}
       calTarget={Number(profile?.daily_calorie_target) || 2200}
       proteinTarget={Number(profile?.daily_protein_target) || 150}

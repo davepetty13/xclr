@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
+import { Chevron, RowText } from "@/components/app/ui";
 import { markTourSeen } from "@/app/(app)/tour-actions";
 
 // The tour (and the drawn squat it shows) loads only when it's opened.
@@ -38,15 +39,12 @@ export function TakeTourRow() {
         ref={btnRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="glass flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-2 text-left text-ink"
+        className="row"
       >
-        <span className="min-w-0">
-          <span className="block text-sm font-semibold">Take the tour</span>
-          <span className="block text-xs text-muted">A 30-second look at the basics</span>
+        <RowText title="Take the tour" hint="A 30-second look at the basics" />
+        <span className="text-muted">
+          <Chevron />
         </span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-muted">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
       </button>
       {open ? (
         <WelcomeTour
