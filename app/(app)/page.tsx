@@ -19,6 +19,8 @@ import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
 import { dueInjuryCheck, loadNotebook } from "@/lib/coach-notebook";
 import { InjuryCheckCard } from "@/components/app/coach-notebook";
+import { ShareButton } from "@/components/app/share-sheet";
+import { dayCard, sumKnown, trainedName, TRAINED_SELECT, type TrainedRow } from "@/lib/share-day";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
@@ -152,7 +154,7 @@ export default async function TodayPage() {
           : planState?.failed
             ? "manual"
             : null;
-  const [exerciseCount, atHomeToday, { data: sleepRows }, notebook] = await Promise.all([
+  const [exerciseCount, atHomeToday, { data: sleepRows }, notebook, { data: trainedRows }] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
       : Promise.resolve(0),
@@ -167,11 +169,16 @@ export default async function TodayPage() {
       : Promise.resolve(false),
     supabase
       .from("sleep_logs")
-      .select("duration_min")
+      .select("duration_min, slept_on")
       .eq("user_id", user.id)
       .gte("slept_on", sleepFrom)
       .lte("slept_on", today),
     loadNotebook(supabase, user.id, today),
+    supabase
+      .from("workout_sessions")
+      .select(TRAINED_SELECT)
+      .eq("user_id", user.id)
+      .gte("performed_at", localDayStartISO(today, tz)),
   ]);
   const injuryCheck = dueInjuryCheck(notebook);
   let sleepVals = (sleepRows ?? [])
@@ -206,6 +213,36 @@ export default async function TodayPage() {
     healthSource === "apple_health" ? "Apple Watch" : healthSource === "health_connect" ? "Health Connect" : "Synced";
   // "Apple Watch · synced 9:30 AM" (or "Synced 9:30 AM" when the app is unknown).
   const syncLine = syncedAt ? (sourceLabel === "Synced" ? `Synced ${syncedAt}` : `${sourceLabel} · synced ${syncedAt}`) : null;
+
+  // "Share my day": the same numbers as above, only the ones that exist. Your
+  // day can still be yesterday (or already tomorrow): then the Watch numbers
+  // are read for the card's own date, never the calendar's.
+  const sameDate = today === calToday;
+  let dayHealth = sameDate ? health : null;
+  if (!sameDate) {
+    const { data } = await supabase
+      .from("health_daily")
+      .select("local_date, steps, active_kcal, resting_hr, sleep_minutes, weight_kg, updated_at")
+      .eq("user_id", user.id)
+      .eq("local_date", today)
+      .maybeSingle();
+    dayHealth = data ? toHealthDay(data as Record<string, unknown>) : null;
+  }
+  const myDay = foodsError
+    ? null
+    : dayCard({
+        today,
+        trained: trainedName((trainedRows ?? []) as unknown as TrainedRow[], sameDate ? watch?.kind ?? null : null),
+        kcal: sumKnown(foods.map((f) => f.kcal)),
+        protein: sumKnown(foods.map((f) => f.protein_g)),
+        steps: dayHealth?.steps ?? null,
+        sleepMin:
+          dayHealth?.sleep_minutes ??
+          (Number((sleepRows ?? []).find((r) => r.slept_on === today)?.duration_min) || null),
+        kcalTarget: calTarget,
+        proteinTarget: proTarget,
+        stepTarget,
+      });
 
   const quickItems: QuickLogItem[] = (libRows ?? []).map((r) => ({
     id: r.id as string,
@@ -389,6 +426,9 @@ export default async function TodayPage() {
             </div>
           ))}
         </dl>
+      ) : null}
+      {myDay ? (
+        <ShareButton bundle={{ session: null, day: myDay, week: null, pr: null }} initialTab="day" label="Share my day" className="btn-text self-start" />
       ) : null}
 
       <section aria-labelledby="meals-h" className="border-t border-hairline pt-2">

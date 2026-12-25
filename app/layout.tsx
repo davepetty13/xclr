@@ -1,9 +1,12 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { Sora, Hanken_Grotesk } from "next/font/google";
 import "./globals.css";
 import { LOOK_COOKIE, isLook, type Look } from "@/lib/look";
 import { Aurora } from "@/components/app/aurora";
+import { Opening, OpeningHold } from "@/components/app/opening";
+import { startupImages } from "@/lib/splash";
 
 // v3: Sora for big numbers + headings (Dave's pick, option E), Hanken Grotesk
 // for everything else. Sora is exposed as both --font-display and the legacy
@@ -52,9 +55,16 @@ const base: Metadata = {
 export function generateMetadata(): Metadata {
   // Dark: the clock sits on the glow in white. Light and Match phone keep the
   // phone's own bar, so the clock is always readable.
-  return savedLook() === "dark"
-    ? { ...base, appleWebApp: { capable: true, title: "Xclr", statusBarStyle: "black-translucent" } }
-    : base;
+  const look = savedLook();
+  return {
+    ...base,
+    appleWebApp: {
+      capable: true,
+      title: "Xclr",
+      statusBarStyle: look === "dark" ? "black-translucent" : "default",
+      startupImage: startupImages(look),
+    },
+  };
 }
 
 export default function RootLayout({
@@ -65,8 +75,11 @@ export default function RootLayout({
   return (
     <html lang="en" data-theme={savedLook()} suppressHydrationWarning>
       <body className={`${sora.variable} ${hanken.variable} font-sans`}>
+        <Opening />
         <Aurora />
-        {children}
+        {/* Not app/loading.tsx: that remounts the open screen after every save
+            (the finish screen lost its "saved" message). */}
+        <Suspense fallback={<OpeningHold />}>{children}</Suspense>
       </body>
     </html>
   );

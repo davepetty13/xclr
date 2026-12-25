@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Switch } from "@/components/app/switch";
 import { radioKeys, useFocusTrap } from "@/components/app/a11y";
 import {
   cardToBlob,
+  clampView,
   COMPARE_OPTIONS,
   drawCard,
   loadCardFonts,
@@ -14,40 +16,75 @@ import {
   type CardKind,
   type CompareTo,
   type GainUnit,
+  type PhotoView,
   type ShareBundle,
   type ShowMode,
 } from "@/lib/share-cards";
 import { CARD_H, CARD_W } from "@/lib/share-card-theme";
+import type { CleanLayout, CleanPos } from "@/lib/clean-card";
 
 // Share sheet (v3.8, ShareSheetV2 mock). The card is drawn right here on the
 // phone from the user's own numbers. A chosen photo is only drawn into the
 // canvas — never uploaded, never stored — and is released when the sheet closes.
 
-const TAB_NAME: Record<CardKind, string> = { session: "Session", week: "Week", pr: "PR" };
+const TAB_NAME: Record<CardKind, string> = { session: "Workout", day: "My day", week: "Week", pr: "PR" };
 const HEADING: Record<CardKind, string> = {
-  session: "Share your session",
+  session: "Share your workout",
+  day: "Share your day",
   week: "Share your week",
   pr: "Share your PR",
 };
 const SHARE_TITLE: Record<CardKind, string> = {
-  session: "My Xclr session",
+  session: "My Xclr workout",
+  day: "My day on Xclr",
   week: "My Xclr week",
   pr: "My new PR on Xclr",
 };
 const STYLES: { value: CardBackground; label: string }[] = [
-  { value: "dark", label: "Dark editorial" },
+  { value: "photo", label: "Photo" },
+  { value: "dark", label: "Black" },
   { value: "paper", label: "Paper" },
-  { value: "photo", label: "On your photo" },
 ];
 const GAIN_UNITS: { value: GainUnit; label: string }[] = [
   { value: "pct", label: "%" },
   { value: "kg", label: "kg" },
 ];
 
+type Layout = CleanLayout | "stats";
+const LAYOUTS: { value: Layout; label: string }[] = [
+  { value: "list", label: "List" },
+  { value: "big", label: "Big" },
+  { value: "small", label: "Small" },
+  { value: "stats", label: "Stats" },
+];
+const PLACES: { value: CleanPos; label: string }[] = [
+  { value: "top", label: "Top" },
+  { value: "bottom", label: "Bottom" },
+];
+const NO_MOVE: PhotoView = { zoom: 1, x: 0, y: 0 };
+
 // The session card's Show / gains / compare choices, remembered on this phone.
 const PREFS_KEY = "xclr.share.session.v2";
-type Prefs = { show: ShowMode; gainUnit: GainUnit; compareTo: CompareTo };
-const DEFAULT_PREFS: Prefs = { show: "wins", gainUnit: "pct", compareTo: "last" };
+type Prefs = {
+  show: ShowMode;
+  gainUnit: GainUnit;
+  compareTo: CompareTo;
+  layout: Layout;
+  pos: CleanPos;
+  gym: string; // typed by you, kept on this phone only (never location)
+  showGym: boolean;
+  numbers: boolean;
+};
+const DEFAULT_PREFS: Prefs = {
+  show: "wins",
+  gainUnit: "pct",
+  compareTo: "last",
+  layout: "list",
+  pos: "top",
+  gym: "",
+  showGym: false,
+  numbers: false,
+};
 
 function readPrefs(): Prefs {
   try {
@@ -58,6 +95,11 @@ function readPrefs(): Prefs {
       show: SHOW_MODES.some((m) => m.value === v.show) ? (v.show as ShowMode) : DEFAULT_PREFS.show,
       gainUnit: v.gainUnit === "kg" || v.gainUnit === "pct" ? v.gainUnit : DEFAULT_PREFS.gainUnit,
       compareTo: v.compareTo === "week1" || v.compareTo === "last" ? v.compareTo : DEFAULT_PREFS.compareTo,
+      layout: LAYOUTS.some((l) => l.value === v.layout) ? (v.layout as Layout) : DEFAULT_PREFS.layout,
+      pos: v.pos === "bottom" ? "bottom" : "top",
+      gym: typeof v.gym === "string" ? v.gym.slice(0, 40) : "",
+      showGym: v.showGym === true,
+      numbers: v.numbers === true,
     };
   } catch {
     return DEFAULT_PREFS;
@@ -93,6 +135,63 @@ function saveFile(file: File): boolean {
   }
 }
 
+// One row of choices, all the same shape.
+function Choice<T extends string>({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  options: { value: T; label: string }[];
+  value: T;
+  onPick: (v: T) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span id={id} className="text-xs font-semibold text-muted">
+        {label}
+      </span>
+      <div
+        role="radiogroup"
+        aria-labelledby={id}
+        className="seg"
+        onKeyDown={radioKeys(
+          options.map((o) => o.value),
+          value,
+          onPick
+        )}
+      >
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            tabIndex={value === o.value ? 0 : -1}
+            onClick={() => onPick(o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SwitchRow({ label, hint, on, set }: { label: string; hint?: string; on: boolean; set: (v: boolean) => void }) {
+  return (
+    <div className="flex min-h-[52px] items-center justify-between gap-3 border-t border-hairline py-1.5">
+      <span className="min-w-0 text-sm font-semibold text-ink">
+        {label}
+        {hint ? <span className="block text-xs font-normal text-muted">{hint}</span> : null}
+      </span>
+      <Switch on={on} label={label} onChange={set} />
+    </div>
+  );
+}
+
 export function ShareSheet({
   bundle,
   initialTab = "session",
@@ -102,10 +201,15 @@ export function ShareSheet({
   initialTab?: CardKind;
   onClose: () => void;
 }) {
-  const tabs = (["session", "week", "pr"] as CardKind[]).filter((k) => bundle[k] != null);
+  const tabs = (["session", "day", "week", "pr"] as CardKind[]).filter((k) => bundle[k] != null);
   const [tab, setTab] = useState<CardKind>(tabs.includes(initialTab) ? initialTab : tabs[0] ?? "session");
   const [background, setBackground] = useState<CardBackground>(initialTab === "week" ? "paper" : "dark");
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
+  const [view, setView] = useState<PhotoView>(NO_MOVE);
+  const [titles, setTitles] = useState<Partial<Record<CardKind, string>>>({});
+  const title = titles[tab] ?? "";
+  const pick = useRef(0);
+  const drag = useRef<{ x: number; y: number } | null>(null);
   const [showNotes, setShowNotes] = useState(false); // off by default (privacy)
   const [showWeight, setShowWeight] = useState(false); // off by default (privacy)
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
@@ -168,13 +272,19 @@ export function ShareSheet({
   // Release the photo when the sheet closes.
   useEffect(
     () => () => {
+      pick.current = -1;
       if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current);
       photoUrlRef.current = null;
     },
     []
   );
 
-  // Draw the card, then pre-make the PNG so "Share" can call navigator.share
+  // The day card has no Stats view.
+  const layout: Layout = tab === "day" && prefs.layout === "stats" ? "list" : prefs.layout;
+  const cleanKind = tab === "session" || tab === "day";
+  const clean = cleanKind && layout !== "stats";
+
+  // Draw the card, then pre-make the picture so "Share" can call navigator.share
   // straight from the tap (iPhone needs that).
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -193,17 +303,49 @@ export function ShareSheet({
       show: prefs.show,
       gainUnit: prefs.gainUnit,
       compareTo: prefs.compareTo,
+      view,
+      clean:
+        cleanKind && layout !== "stats"
+          ? {
+              layout,
+              pos: prefs.pos,
+              title: title.trim(),
+              gym: prefs.showGym ? prefs.gym.trim() || null : null,
+              numbers: tab === "session" && prefs.numbers,
+            }
+          : null,
     });
-    void cardToBlob(canvas).then((blob) => {
-      if (gen !== drawGen.current || !blob) return;
-      fileRef.current = new File([blob], `xclr-${tab}.png`, { type: "image/png" });
-      setReady(true);
-    });
-  }, [tab, background, photo, showNotes, showWeight, prefs, fonts, bundle, mounted]);
+    // A photo saves as JPEG (a PNG photo is 5× bigger). Wait for the finger to
+    // stop: making the file on every step of a drag would stutter.
+    const asPhoto = background === "photo" && !!photo;
+    const wait = window.setTimeout(() => {
+      void cardToBlob(canvas, asPhoto).then((blob) => {
+        if (gen !== drawGen.current) return;
+        if (!blob) {
+          setStatus("Couldn't make the image. Close this and try again.");
+          return;
+        }
+        fileRef.current = new File([blob], `xclr-${tab}.${asPhoto ? "jpg" : "png"}`, { type: blob.type });
+        setReady(true);
+      });
+    }, 180);
+    return () => window.clearTimeout(wait);
+  }, [tab, background, photo, view, title, showNotes, showWeight, prefs, layout, cleanKind, fonts, bundle, mounted]);
+
+  // Drag the photo under the words. Finger distance → card pixels.
+  const movable = background === "photo" && !!photo;
+  function onMove(e: React.PointerEvent<HTMLCanvasElement>) {
+    const from = drag.current;
+    if (!from || !photo) return;
+    const k = CARD_W / e.currentTarget.getBoundingClientRect().width;
+    const dx = (e.clientX - from.x) * k;
+    const dy = (e.clientY - from.y) * k;
+    drag.current = { x: e.clientX, y: e.clientY };
+    setView((v) => clampView(photo, { ...v, x: v.x + dx, y: v.y + dy }));
+  }
 
   function chooseStyle(v: CardBackground) {
-    setBackground(v);
-    if (v === "photo" && !photo) inputRef.current?.click();
+    setBackground(v); // "Choose a photo" shows right under it
   }
 
   function onPhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -216,10 +358,17 @@ export function ShareSheet({
     }
     const url = URL.createObjectURL(f);
     const img = new Image();
+    const n = ++pick.current;
     img.onload = () => {
+      // A later pick, or the sheet closed while this one was opening.
+      if (n !== pick.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
       if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current);
       photoUrlRef.current = url;
       setPhoto(img);
+      setView(NO_MOVE);
       setBackground("photo");
       setStatus(null);
     };
@@ -258,7 +407,7 @@ export function ShareSheet({
   }
 
   const session = bundle.session;
-  const onSession = tab === "session" && !!session;
+  const onSession = tab === "session" && !!session && layout === "stats";
   const hasLifts = onSession && session.lifts.length > 0;
   const canCompare = hasLifts && (session.compare.last != null || session.compare.week1 != null);
   const showGains = canCompare && prefs.show !== "every";
@@ -317,7 +466,7 @@ export function ShareSheet({
                 aria-selected={tab === k}
                 aria-controls={previewId}
                 onClick={() => setTab(k)}
-                className="tab"
+                className="tab min-w-[44px]"
               >
                 {TAB_NAME[k]}
               </button>
@@ -325,22 +474,118 @@ export function ShareSheet({
           </div>
         ) : null}
 
-        <div className="relative h-[320px] w-[180px] flex-none self-center overflow-hidden rounded-control bg-segment shadow-pop">
-          <canvas
-            id={previewId}
-            ref={canvasRef}
-            width={CARD_W}
-            height={CARD_H}
-            role="img"
-            aria-label={`Preview of the ${TAB_NAME[tab].toLowerCase()} card`}
-            className="h-full w-full"
-          />
-          {!fonts ? (
-            <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted">
-              Drawing…
-            </span>
-          ) : null}
+        <div className="share-preview">
+          <div className="relative h-[320px] w-[180px] overflow-hidden rounded-control bg-segment shadow-pop">
+            <canvas
+              id={previewId}
+              ref={canvasRef}
+              width={CARD_W}
+              height={CARD_H}
+              role="img"
+              aria-label={`Preview of the ${TAB_NAME[tab].toLowerCase()} card`}
+              className={`h-full w-full ${movable ? "cursor-grab touch-none" : ""}`}
+              onPointerDown={(e) => {
+                if (!movable) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = { x: e.clientX, y: e.clientY };
+              }}
+              onPointerMove={onMove}
+              onPointerUp={() => (drag.current = null)}
+              onPointerCancel={() => (drag.current = null)}
+              tabIndex={movable ? 0 : undefined}
+              onKeyDown={(e) => {
+                const d = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] }[e.key];
+                if (!d || !photo || !movable) return;
+                e.preventDefault();
+                setView((v) => clampView(photo, { ...v, x: v.x + d[0], y: v.y + d[1] }));
+              }}
+            />
+            {!fonts ? (
+              <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted">
+                Drawing…
+              </span>
+            ) : null}
+          </div>
+          {movable ? <p className="text-xs text-muted">Drag the photo to move it</p> : null}
         </div>
+
+        <Choice label="Background" options={STYLES} value={background} onPick={chooseStyle} />
+        {background === "photo" ? (
+          <button type="button" onClick={() => inputRef.current?.click()} className={`${photo ? "btn-secondary" : "btn-primary"} w-full`}>
+            {photo ? "Change photo" : "Choose a photo"}
+          </button>
+        ) : null}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          onChange={onPhoto}
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        {movable ? (
+          <label className="flex flex-col text-xs font-semibold text-muted">
+            Photo size
+            <input
+              type="range"
+              min={1}
+              max={3}
+              step={0.01}
+              value={view.zoom}
+              onChange={(e) => {
+                const zoom = Number(e.target.value);
+                if (photo) setView((v) => clampView(photo, { x: (v.x * zoom) / v.zoom, y: (v.y * zoom) / v.zoom, zoom }));
+              }}
+              className="h-11 w-full accent-green"
+            />
+          </label>
+        ) : null}
+
+        {cleanKind ? (
+          <Choice
+            label="Layout"
+            options={tab === "day" ? LAYOUTS.filter((l) => l.value !== "stats") : LAYOUTS}
+            value={layout}
+            onPick={(v) => updatePrefs({ layout: v })}
+          />
+        ) : null}
+        {clean ? (
+          <>
+            <Choice label="Where the words go" options={PLACES} value={prefs.pos} onPick={(v) => updatePrefs({ pos: v })} />
+            <label className={labelClass}>
+              Title
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setTitles((t) => ({ ...t, [tab]: v }));
+                }}
+                maxLength={40}
+                placeholder={tab === "day" ? bundle.day?.name : session?.name}
+                className="field w-full text-base font-medium"
+              />
+            </label>
+              <div className="flex flex-col">
+                <SwitchRow label="Show my gym" hint="Off by default. You type it, we never use your location." on={prefs.showGym} set={(v) => updatePrefs({ showGym: v })} />
+                {prefs.showGym ? (
+                  <input
+                    type="text"
+                    aria-label="Gym name"
+                    value={prefs.gym}
+                    onChange={(e) => updatePrefs({ gym: e.target.value })}
+                    maxLength={40}
+                    placeholder="Your gym's name"
+                    className="field mb-2 w-full text-base font-medium"
+                  />
+                ) : null}
+                {tab === "session" && layout !== "small" ? (
+                  <SwitchRow label="Show weights" hint="Your best set, beside each exercise" on={prefs.numbers} set={(v) => updatePrefs({ numbers: v })} />
+                ) : null}
+              </div>
+          </>
+        ) : null}
 
         {hasLifts ? (
           <label className={labelClass}>
@@ -360,129 +605,43 @@ export function ShareSheet({
         ) : null}
 
         {showGains ? (
-          <div className="flex flex-col gap-1">
-            <span id={`${previewId}-gains`} className="text-xs font-bold text-muted">
-              Show gains as
-            </span>
-            <div
-              role="radiogroup"
-              aria-labelledby={`${previewId}-gains`}
-              onKeyDown={radioKeys(
-                GAIN_UNITS.map((u) => u.value),
-                prefs.gainUnit,
-                (v) => updatePrefs({ gainUnit: v })
-              )}
-              className="grid grid-cols-2 rounded-control bg-segment p-0.5"
-            >
-              {GAIN_UNITS.map((u) => (
-                <button
-                  key={u.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={prefs.gainUnit === u.value}
-                  tabIndex={prefs.gainUnit === u.value ? 0 : -1}
-                  onClick={() => updatePrefs({ gainUnit: u.value })}
-                  className={`min-h-[44px] rounded-control text-sm transition-colors ${
- prefs.gainUnit === u.value ? "bg-ink font-bold text-card" : "font-semibold text-muted"
- }`}
-                >
-                  {u.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Choice label="Show gains as" options={GAIN_UNITS} value={prefs.gainUnit} onPick={(v) => updatePrefs({ gainUnit: v })} />
         ) : null}
 
-        <div className={`grid gap-2 ${canCompare ? "grid-cols-2" : "grid-cols-1"}`}>
+        {canCompare ? (
           <label className={labelClass}>
-            Style
+            Compare to
             <select
-              value={background}
-              onChange={(e) => chooseStyle(e.target.value as CardBackground)}
+              value={prefs.compareTo}
+              onChange={(e) => updatePrefs({ compareTo: e.target.value as CompareTo })}
               className={selectClass}
             >
-              {STYLES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
+              {COMPARE_OPTIONS.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
                 </option>
               ))}
             </select>
           </label>
-          {canCompare ? (
-            <label className={labelClass}>
-              Compare to
-              <select
-                value={prefs.compareTo}
-                onChange={(e) => updatePrefs({ compareTo: e.target.value as CompareTo })}
-                className={selectClass}
-              >
-                {COMPARE_OPTIONS.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-        </div>
-        {background === "photo" ? (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="btn-secondary min-h-[44px] w-full text-sm"
-          >
-            {photo ? "Change photo…" : "Choose a photo…"}
-          </button>
         ) : null}
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          onChange={onPhoto}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-        />
 
         {noteToggle || weightToggle ? (
           <div className="flex flex-col">
-            <span className="text-xs font-bold text-muted">On the card</span>
-            {noteToggle ? (
-              <label className="flex min-h-[44px] items-center justify-between gap-2 text-xs font-medium text-ink">
-                Session notes
-                <input
-                  type="checkbox"
-                  checked={showNotes}
-                  onChange={(e) => setShowNotes(e.target.checked)}
-                  className="h-5 w-5 accent-green"
-                />
-              </label>
-            ) : null}
-            {weightToggle ? (
-              <label className="flex min-h-[44px] items-center justify-between gap-2 text-xs font-medium text-ink">
-                Body weight
-                <input
-                  type="checkbox"
-                  checked={showWeight}
-                  onChange={(e) => setShowWeight(e.target.checked)}
-                  className="h-5 w-5 accent-green"
-                />
-              </label>
-            ) : null}
+            {noteToggle ? <SwitchRow label="Show my notes" on={showNotes} set={setShowNotes} /> : null}
+            {weightToggle ? <SwitchRow label="Show body weight" on={showWeight} set={setShowWeight} /> : null}
           </div>
         ) : null}
 
         <p className="text-xs leading-[1.4] text-muted">
-          Weight and health notes are never on a card unless you switch them on. Made on your phone from your
-          numbers — no AI, no cost.
-          {background === "photo" && photo ? " Your photo stays on this phone." : ""}
+          Body weight and notes stay off the card unless you switch them on.
+          {background === "photo" ? " Your photo never leaves this phone until you share it." : ""}
         </p>
         {status ? (
           <p role="status" className="text-xs font-medium text-ink">
             {status}
           </p>
         ) : null}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="share-actions grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={save}

@@ -1,7 +1,7 @@
 // While a tab loads: quiet grey shapes where the title, big number and rows go.
 export default function AppLoading() {
   return (
-    <main aria-busy="true" className="flex flex-col gap-5 px-[22px] pb-6 pt-5">
+    <main data-app-loading aria-busy="true" className="flex flex-col gap-5 px-[22px] pb-6 pt-5">
       <span className="sr-only" role="status">
         Loading…
       </span>

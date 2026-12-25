@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { MARK_SQUARE } from "@/lib/share-card-theme";
 
 // Home-screen icon for iPhone ("Add to Home Screen"). Same mark as app/icon.svg.
 export const size = { width: 180, height: 180 };
@@ -14,7 +15,7 @@ export default function AppleIcon() {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          background: "#16211B",
+          background: MARK_SQUARE,
         }}
       >
         <svg width="120" height="120" viewBox="0 0 64 64">

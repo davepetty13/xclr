@@ -4,8 +4,23 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { LOOK_COOKIE, type Look } from "@/lib/look";
 
-// The glow at the top of every screen: ember on Train, green everywhere else,
-// never both. Plus the solid strip behind the phone's clock once you scroll.
+// The glow itself: drifts green → gold → orange and back. `tone` is the colour
+// it starts on, and the one it keeps with Reduce Motion.
+export function Glow({ tone, className = "" }: { tone: "green" | "ember"; className?: string }) {
+  return (
+    <div className={`aurora ${className}`} data-tone={tone} aria-hidden="true">
+      {["g", "y", "o"].map((c) => (
+        <i key={c} className={c}>
+          <span />
+          <span />
+        </i>
+      ))}
+    </div>
+  );
+}
+
+// At the top of every screen; Train starts on orange, the rest on green.
+// Plus the solid strip behind the phone's clock once you scroll.
 export function Aurora() {
   const path = usePathname() ?? "/";
   const [scrolled, setScrolled] = useState(false);
@@ -19,12 +34,7 @@ export function Aurora() {
   const ownHeader = chat || path.startsWith("/guide");
   return (
     <>
-      {ownHeader ? null : (
-      <div className="aurora" data-tone={path.startsWith("/workout") ? "ember" : "green"} aria-hidden="true">
-        <span />
-        <span />
-      </div>
-      )}
+      {ownHeader ? null : path.startsWith("/workout") ? <Glow key="ember" tone="ember" /> : <Glow key="green" tone="green" />}
       {chat ? null : <div className="clock-strip" data-on={scrolled} aria-hidden="true" />}
     </>
   );

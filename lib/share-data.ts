@@ -19,6 +19,9 @@ import type {
   WeekCardData,
 } from "@/lib/share-cards";
 
+import { splitDayLabel } from "@/lib/day-name";
+import { matchMove3D } from "@/lib/motion3d/moves";
+
 // Builds share-card data from the user's own rows (every query filtered by
 // user_id, on top of RLS). Never invents a number: a field with no data is
 // left off the card. Body weight and session notes are included here but only
@@ -447,6 +450,17 @@ function prCard(ctx: ShareContext, pr: FoundPr): PrCardData | null {
   };
 }
 
+// "2026-12-26" → "Dec 26"
+export function shortDay(local: string): string {
+  return new Date(`${local}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function cleanName(ctx: ShareContext, sess: SessionRow, lifts: SessionLift[]): string {
+  const d = sess.dayId ? ctx.days.get(sess.dayId) : null;
+  if (d) return splitDayLabel(d.label, d.day_index).main;
+  return lifts.length === 1 ? lifts[0].name : "Workout";
+}
+
 function sessionCard(ctx: ShareContext, sess: SessionRow): { card: SessionCardData; prs: FoundPr[] } {
   const sets = ctx.setsBySession.get(sess.id) ?? [];
   const local = localDate(ctx.tz, new Date(sess.at));
@@ -480,6 +494,8 @@ function sessionCard(ctx: ShareContext, sess: SessionRow): { card: SessionCardDa
       value: formatSet(s),
       volume: volumeOf(own),
       sets: own.length,
+      // The first two are the ones a move is for; helpers would light up everything.
+      muscles: matchMove3D(ctx.names.get(exId) ?? "")?.move.muscles.slice(0, 2) ?? [],
       pr: prIds.has(exId),
     };
   });
@@ -504,6 +520,8 @@ function sessionCard(ctx: ShareContext, sess: SessionRow): { card: SessionCardDa
       },
       prNames: prs.map((p) => ctx.names.get(p.exId) ?? "Lift"),
       note: sess.note,
+      name: cleanName(ctx, sess, lifts),
+      day: shortDay(local),
     },
     prs,
   };

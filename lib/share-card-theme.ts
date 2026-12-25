@@ -12,7 +12,9 @@ export const CARD_H = 1920;
 export const CARD_UNIT = CARD_W / 360;
 
 // Brand
-export const MARK_SQUARE = "#16211B";
+// The logo's own background: the app's black (Dave, 26 Dec 2026).
+export const APP_BLACK = "#050706";
+export const MARK_SQUARE = APP_BLACK;
 export const MARK_GREEN = "#6FCF97";
 export const MARK_EMBER = "#E0603A";
 
@@ -100,3 +102,25 @@ export const PHOTO_PLACEHOLDER_STOPS: [number, string][] = [
   [0.45, "#3E413C"],
   [1, "#1C1E1B"],
 ];
+
+// Clean card (v4.1): white on a photo or black, ink on paper.
+export type CleanTheme = { text: string; green: string; amber: string; hot: string; body: string; track: string; shadow: string };
+export const CLEAN_DARK: CleanTheme = {
+  text: "#FFFFFF",
+  green: "#7BE8AB",
+  amber: "#E9BE5A",
+  hot: "#FF8A63", // trained muscles, steps
+  body: "rgba(236,240,236,0.92)",
+  track: "rgba(255,255,255,0.28)",
+  shadow: "rgba(0,0,0,0.5)",
+};
+export const CLEAN_PAPER: CleanTheme = {
+  text: "#16211B",
+  green: "#1E7A4D",
+  amber: "#A06E0E",
+  hot: "#C24E2A",
+  body: "#A9ADA3",
+  track: "rgba(22,33,27,0.14)",
+  shadow: "rgba(0,0,0,0)",
+};
+export const CLEAN_SHADE = (a: number) => `rgba(5,7,6,${a.toFixed(3)})`;

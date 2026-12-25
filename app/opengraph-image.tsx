@@ -69,7 +69,7 @@ export default async function OpengraphImage() {
         />
         <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
           <svg width="64" height="64" viewBox="0 0 64 64">
-            <rect width="64" height="64" rx="15" fill="#1A2720" />
+            <rect width="64" height="64" rx="15" fill="#050706" />
             <path d="M19 18 L45 46" stroke="#6FCF97" strokeWidth="9" strokeLinecap="round" />
             <path d="M45 18 L19 46" stroke="#E0603A" strokeWidth="9" strokeLinecap="round" />
           </svg>

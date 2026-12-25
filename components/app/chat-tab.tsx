@@ -1,5 +1,6 @@
 "use client";
 
+import { Glow } from "@/components/app/aurora";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -146,10 +147,7 @@ export function ChatTab({
     <main className="flex min-h-[calc(100dvh-5rem-env(safe-area-inset-bottom)-env(safe-area-inset-top))] flex-col">
       {/* Stays at the top while the chat scrolls, with its own glow. */}
       <header className="sticky top-0 z-10 mt-[calc(-1*env(safe-area-inset-top))] overflow-hidden bg-paper pt-[env(safe-area-inset-top)]">
-        <div className="aurora !z-0 !h-full" data-tone="green" aria-hidden="true">
-          <span />
-          <span />
-        </div>
+        <Glow tone="green" className="!z-0 !h-full" />
         <div className="relative flex min-h-[72px] items-center justify-between gap-3 px-[22px] py-3">
           <h1 className="flex min-w-0 items-center gap-3 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
             <Orb size={34} />

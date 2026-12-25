@@ -26,10 +26,11 @@ import {
   SKIP_EDGE,
   type CardTheme,
 } from "@/lib/share-card-theme";
+import { drawClean, type CleanCard, type CleanLayout, type CleanPos } from "@/lib/clean-card";
 
 // ── Data shapes (plain, serialisable: server → client) ──────────────────────
 
-export type CardKind = "session" | "week" | "pr";
+export type CardKind = "session" | "day" | "week" | "pr";
 export type CardBackground = "dark" | "paper" | "photo";
 
 export type ShareStat = { label: string; value: string; unit?: string; tone?: "pr" | "good" };
@@ -74,6 +75,7 @@ export type SessionLift = {
   value: string; // best set: "62.5 kg × 8"
   volume: number; // kg moved (real external load only)
   sets: number;
+  muscles: string[]; // main muscles of a move we know; [] = not recognised
   pr: boolean;
 };
 
@@ -95,6 +97,8 @@ export type SessionCardData = {
   compare: Record<CompareTo, SessionCompare | null>; // null = no earlier session to compare
   prNames: string[];
   note: string | null; // only drawn when "Session notes" is on
+  name: string; // "Upper A", the clean card's title until you type one
+  day: string; // "Dec 26"
 };
 
 export type StripState = "done" | "skipped" | "open" | "later";
@@ -120,8 +124,20 @@ export type PrCardData = {
   stats: ShareStat[]; // SESSION / VOLUME / WEEK
 };
 
+// "My day": what you trained, ate and moved. Only rows with real data; never
+// body weight.
+export type DayCardData = {
+  name: string; // "Saturday"
+  day: string; // "Dec 26"
+  rows: { label: string; value: string }[];
+  kcal: number | null;
+  sub: string;
+  rings: { pct: number; color: "green" | "amber" | "ember" }[];
+};
+
 export type ShareBundle = {
   session: SessionCardData | null;
+  day?: DayCardData | null;
   week: WeekCardData | null;
   pr: PrCardData | null;
 };
@@ -137,7 +153,18 @@ export type DrawOptions = {
   show: ShowMode; // session card only
   gainUnit: GainUnit;
   compareTo: CompareTo;
+  view?: PhotoView; // where the photo sits (drag + size)
+  clean?: { layout: CleanLayout; pos: CleanPos; title: string; gym: string | null; numbers: boolean } | null;
 };
+
+// Photo position: zoom 1 = just covers the card; x / y in card pixels.
+export type PhotoView = { zoom: number; x: number; y: number };
+export function clampView(img: HTMLImageElement, v: PhotoView): PhotoView {
+  const k = Math.max(CARD_W / img.naturalWidth, CARD_H / img.naturalHeight) * v.zoom;
+  const mx = Math.max(0, (img.naturalWidth * k - CARD_W) / 2);
+  const my = Math.max(0, (img.naturalHeight * k - CARD_H) / 2);
+  return { zoom: v.zoom, x: Math.max(-mx, Math.min(mx, v.x)), y: Math.max(-my, Math.min(my, v.y)) };
+}
 
 // ── Fonts ───────────────────────────────────────────────────────────────────
 
@@ -411,21 +438,23 @@ function paintPaper(ctx: Ctx) {
   glow(ctx, W, H * 0.9, W * 0.55, H * 0.45, PAPER_GLOW_GREEN, 0.7);
 }
 
-function paintPhoto(ctx: Ctx, photo: HTMLImageElement | null, contentTop: number) {
+function paintPhoto(ctx: Ctx, photo: HTMLImageElement | null, contentTop: number | null, view?: PhotoView) {
   if (photo && photo.naturalWidth > 0) {
     // cover-fit the user's photo (orientation is applied by the browser)
     const iw = photo.naturalWidth;
     const ih = photo.naturalHeight;
-    const scale = Math.max(W / iw, H / ih);
+    const v = clampView(photo, view ?? { zoom: 1, x: 0, y: 0 });
+    const scale = Math.max(W / iw, H / ih) * v.zoom;
     const dw = iw * scale;
     const dh = ih * scale;
-    ctx.drawImage(photo, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    ctx.drawImage(photo, (W - dw) / 2 + v.x / CARD_UNIT, (H - dh) / 2 + v.y / CARD_UNIT, dw, dh);
   } else {
     const g = ctx.createLinearGradient(0, 0, W * 0.17, H);
     for (const [at, c] of PHOTO_PLACEHOLDER_STOPS) g.addColorStop(at, c);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
   }
+  if (contentTop == null) return; // the clean card shades only behind its words
   // dark bottom fade behind the numbers
   const start = Math.max(0, contentTop - 110);
   const fade = ctx.createLinearGradient(0, start, 0, H);
@@ -1100,7 +1129,7 @@ function photoLayout(p: Pen, b: PhotoBlock, o: DrawOptions) {
   const innerW = W - 48;
   let y = H - 26 - total;
 
-  paintPhoto(p.ctx, o.photo, y);
+  paintPhoto(p.ctx, o.photo, y, o.view);
 
   text(p, ellipsize(p, b.kicker, LABEL(p.t, 10), innerW), left, y + 9.5, LABEL(p.t, 10));
   y += 13 + 12;
@@ -1224,6 +1253,37 @@ function prPhoto(p: Pen, d: PrCardData, o: DrawOptions) {
 
 // ── Entry point ─────────────────────────────────────────────────────────────
 
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function cleanData(kind: CardKind, b: ShareBundle, title: string): CleanCard | null {
+  if (kind === "day") {
+    const d = b.day;
+    if (!d) return null;
+    return {
+      kind: "day",
+      title: title || d.name,
+      sub: d.sub,
+      date: d.day,
+      big: d.kcal != null ? { value: Math.round(d.kcal).toLocaleString("en-US"), label: "kcal eaten" } : null,
+      rows: d.rows.map((r) => ({ lead: r.label, text: r.value, value: null })),
+      muscles: [],
+      rings: d.rings,
+    };
+  }
+  const s = b.session;
+  if (!s) return null;
+  const sets = s.lifts.reduce((n, l) => n + l.sets, 0);
+  return {
+    kind: "workout",
+    title: title || s.name,
+    sub: s.lifts.length ? `${plural(s.lifts.length, "exercise")} · ${plural(sets, "set")}` : "",
+    date: s.day,
+    big: sets ? { value: String(sets), label: sets === 1 ? "set done" : "sets done" } : null,
+    rows: s.lifts.map((l) => ({ lead: `${l.sets}×`, text: l.name, value: l.value || null })),
+    muscles: Array.from(new Set(s.lifts.flatMap((l) => l.muscles))),
+    rings: [],
+  };
+}
+
 export function drawCard(ctx: Ctx, kind: CardKind, bundle: ShareBundle, o: DrawOptions): boolean {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1235,7 +1295,21 @@ export function drawCard(ctx: Ctx, kind: CardKind, bundle: ShareBundle, o: DrawO
   if (o.background === "dark") paintDark(ctx);
   else if (o.background === "paper") paintPaper(ctx);
 
-  if (kind === "session" && bundle.session) {
+  const clean = o.clean && (kind === "session" || kind === "day") ? cleanData(kind, bundle, o.clean.title) : null;
+  if (clean && o.clean) {
+    if (o.background === "photo") paintPhoto(ctx, o.photo, null, o.view);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    drawClean(ctx, clean, {
+      layout: o.clean.layout,
+      pos: o.clean.pos,
+      gym: o.clean.gym,
+      numbers: o.clean.numbers,
+      photo: o.background === "photo",
+      paper: o.background === "paper",
+      fonts: o.fonts,
+    });
+    drawn = true;
+  } else if (kind === "session" && bundle.session) {
     if (o.background === "photo") sessionPhoto(p, bundle.session, o);
     else sessionFull(p, bundle.session, o);
     drawn = true;
@@ -1252,10 +1326,10 @@ export function drawCard(ctx: Ctx, kind: CardKind, bundle: ShareBundle, o: DrawO
   return drawn;
 }
 
-export function cardToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+export function cardToBlob(canvas: HTMLCanvasElement, photo = false): Promise<Blob | null> {
   return new Promise((resolve) => {
     try {
-      canvas.toBlob((b) => resolve(b), "image/png");
+      canvas.toBlob((b) => resolve(b), photo ? "image/jpeg" : "image/png", photo ? 0.92 : undefined);
     } catch {
       resolve(null);
     }
