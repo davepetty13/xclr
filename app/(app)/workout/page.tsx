@@ -13,7 +13,8 @@ import { AtHome } from "./at-home";
 import { AddActivity } from "./add-activity";
 import { shortDayWord, splitDayLabel } from "@/lib/day-name";
 import { toRestPrefs } from "@/lib/look";
-import { GroupTitle } from "@/components/app/ui";
+import { GroupTitle, LinkRow } from "@/components/app/ui";
+import { isOwnerId } from "@/lib/owner";
 import { getCurrentUser } from "@/lib/session";
 import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
@@ -288,6 +289,15 @@ export default async function WorkoutTodayPage({
           {/* Ending a week early (Repeat / Fresh): a week that ended starts by itself, with a coach plan. */}
           {!status.weekEnded ? <NewWeek week={status.week} weekComplete={status.weekComplete} /> : null}
         </section>
+        {/* Being tried out by the owner only, until its counts are proven. */}
+        {isOwnerId(user?.id) ? (
+          <section aria-labelledby="trying-h">
+            <GroupTitle id="trying-h">Trying out</GroupTitle>
+            <div className="rows">
+              <LinkRow href="/workout/count-test" title="Rep counter test" hint="Your phone's camera counts, you check it" />
+            </div>
+          </section>
+        ) : null}
       </div>
     </div>
   );

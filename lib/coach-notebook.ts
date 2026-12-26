@@ -32,6 +32,7 @@ export type NotebookInjury = {
 };
 export type Notebook = {
   consent: boolean;
+  failed: boolean; // injuries couldn't be read: "none" can't be trusted
   injuries: NotebookInjury[]; // short-term, still running
   ended: NotebookInjury[]; // ended in the last 14 days
   health: { id: string; title: string; notes: string | null; avoid: string[] }[]; // ongoing
@@ -45,8 +46,8 @@ export type Notebook = {
 const str = (v: unknown) => (typeof v === "string" ? v : null);
 
 export async function loadNotebook(supabase: Supa, userId: string, today: string): Promise<Notebook> {
-  const nb: Notebook = { consent: false, injuries: [], ended: [], health: [], preferences: [], life: [], coveredUntil: null };
-  const [{ data: prof }, { data: notes }] = await Promise.all([
+  const nb: Notebook = { consent: false, failed: false, injuries: [], ended: [], health: [], preferences: [], life: [], coveredUntil: null };
+  const [{ data: prof, error: profErr }, { data: notes }] = await Promise.all([
     supabase.from("profiles").select("health_data_consent_at").eq("id", userId).maybeSingle(),
     supabase
       .from("notebook_notes")
@@ -63,9 +64,10 @@ export async function loadNotebook(supabase: Supa, userId: string, today: string
     if (n.kind === "preference") nb.preferences.push(row);
     else nb.life.push({ ...row, since: str(n.since) });
   }
+  nb.failed = !!profErr;
   nb.consent = !!prof?.health_data_consent_at;
   if (!nb.consent) return nb;
-  const { data: rows } = await supabase
+  const { data: rows, error: rowsErr } = await supabase
     .from("medical_conditions")
     .select("id, condition, notes, active, until, since, avoid, check_answer, checked_at")
     .eq("user_id", userId)
@@ -73,6 +75,7 @@ export async function loadNotebook(supabase: Supa, userId: string, today: string
     .or(`until.is.null,until.gte.${addDays(today, -28)}`)
     .order("created_at", { ascending: false })
     .limit(40);
+  nb.failed = !!rowsErr;
   const twoWeeksAgo = addDays(today, -14);
   for (const r of rows ?? []) {
     if (r.active === false) continue;
