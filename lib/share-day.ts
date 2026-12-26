@@ -1,7 +1,8 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import type { DayCardData } from "@/lib/share-cards";
-import { splitDayLabel } from "@/lib/day-name";
+import { splitDayLabel, withoutLeftOut } from "@/lib/day-name";
+import { loadWeekLabels, type WeekLabel } from "@/lib/day-labels";
 import { fmtSleep, toHealthDay } from "@/lib/health";
 import { localDayStartISO, todayLocal, type DayClock } from "@/lib/time";
 
@@ -12,14 +13,17 @@ type Supa = ReturnType<typeof createClient>;
 
 export type TrainedRow = {
   type: string | null;
+  program_day_id: string | null;
   program_days: { label: string | null; day_index: number } | null;
   set_logs: { exercises: { name: string } | null }[] | null;
 };
 
-export const TRAINED_SELECT = "type, program_days(label, day_index), set_logs(exercises(name))";
+export const TRAINED_SELECT = "type, program_day_id, program_days(label, day_index), set_logs(exercises(name))";
 
-export function trainedName(rows: TrainedRow[], watchKind: string | null): string | null {
+export function trainedName(rows: TrainedRow[], watchKind: string | null, weekLabel: WeekLabel, today: string): string | null {
   const names = rows.map((r) => {
+    const wk = r.program_day_id ? weekLabel(r.program_day_id, today) : null;
+    if (wk) return splitDayLabel(withoutLeftOut(wk), 0).main;
     if (r.program_days) return splitDayLabel(r.program_days.label, Number(r.program_days.day_index)).main;
     // An added activity ("Badminton") keeps its name on its one exercise.
     const own = Array.from(new Set((r.set_logs ?? []).map((s) => s.exercises?.name).filter(Boolean)));
@@ -77,7 +81,7 @@ export function dayCard(d: {
 export async function loadDayCard(supabase: Supa, userId: string, tz: DayClock): Promise<DayCardData | null> {
   const today = todayLocal(tz);
   const from = localDayStartISO(today, tz);
-  const [{ data: profile }, foods, health, sleep, trained] = await Promise.all([
+  const [{ data: profile }, foods, health, sleep, trained, weekLabel] = await Promise.all([
     supabase
       .from("profiles")
       .select("daily_calorie_target, daily_protein_target, daily_step_target")
@@ -92,12 +96,13 @@ export async function loadDayCard(supabase: Supa, userId: string, tz: DayClock):
       .maybeSingle(),
     supabase.from("sleep_logs").select("duration_min").eq("user_id", userId).eq("slept_on", today).limit(1),
     supabase.from("workout_sessions").select(TRAINED_SELECT).eq("user_id", userId).gte("performed_at", from),
+    loadWeekLabels(supabase, userId),
   ]);
   const ate = foods.data ?? [];
   const h = health.data ? toHealthDay(health.data as Record<string, unknown>) : null;
   return dayCard({
     today,
-    trained: trainedName((trained.data ?? []) as unknown as TrainedRow[], null),
+    trained: trainedName((trained.data ?? []) as unknown as TrainedRow[], null, weekLabel, today),
     kcal: sumKnown(ate.map((f) => f.kcal)),
     protein: sumKnown(ate.map((f) => f.protein_g)),
     steps: h?.steps ?? null,

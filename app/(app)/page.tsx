@@ -19,6 +19,7 @@ import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
 import { dueInjuryCheck, loadNotebook } from "@/lib/coach-notebook";
 import { InjuryCheckCard } from "@/components/app/coach-notebook";
+import { loadWeekLabels } from "@/lib/day-labels";
 import { ShareButton } from "@/components/app/share-sheet";
 import { dayCard, sumKnown, trainedName, TRAINED_SELECT, type TrainedRow } from "@/lib/share-day";
 
@@ -154,7 +155,7 @@ export default async function TodayPage() {
           : planState?.failed
             ? "manual"
             : null;
-  const [exerciseCount, atHomeToday, { data: sleepRows }, notebook, { data: trainedRows }] = await Promise.all([
+  const [exerciseCount, atHomeToday, { data: sleepRows }, notebook, { data: trainedRows }, weekLabel] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
       : Promise.resolve(0),
@@ -179,6 +180,7 @@ export default async function TodayPage() {
       .select(TRAINED_SELECT)
       .eq("user_id", user.id)
       .gte("performed_at", localDayStartISO(today, tz)),
+    loadWeekLabels(supabase, user.id),
   ]);
   const injuryCheck = dueInjuryCheck(notebook);
   let sleepVals = (sleepRows ?? [])
@@ -232,7 +234,7 @@ export default async function TodayPage() {
     ? null
     : dayCard({
         today,
-        trained: trainedName((trainedRows ?? []) as unknown as TrainedRow[], sameDate ? watch?.kind ?? null : null),
+        trained: trainedName((trainedRows ?? []) as unknown as TrainedRow[], sameDate ? watch?.kind ?? null : null, weekLabel, today),
         kcal: sumKnown(foods.map((f) => f.kcal)),
         protein: sumKnown(foods.map((f) => f.protein_g)),
         steps: dayHealth?.steps ?? null,

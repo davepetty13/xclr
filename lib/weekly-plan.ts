@@ -7,6 +7,8 @@
 // ⚠ The cron passes the SERVICE ROLE client here (RLS does not apply). Every
 // query in this file MUST stay filtered by user_id — keep it that way.
 
+import { withoutLeftOut } from "@/lib/day-name";
+import { loadWeekLabels } from "@/lib/day-labels";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateJson } from "@/lib/ai-json";
@@ -226,6 +228,15 @@ export async function runWeeklyReview(
     .select("id, day_index, label, type")
     .eq("user_id", user.id)
     .eq("program_id", program.id);
+  // A finished or skipped day carries the name it had that week, so the coach
+  // never reads "Lower B" for a day it had turned into an upper day.
+  const weekLabel = await loadWeekLabels(supabase, user.id);
+  const nameOn = (id: string | null, date: string): string | null => {
+    const d = (dayLabels ?? []).find((x) => x.id === id);
+    if (!d) return null;
+    const label = weekLabel(d.id as string, date) ?? (d.label as string | null);
+    return `Day ${d.day_index}${label ? ` (${label})` : ""}`;
+  };
   const labelById = new Map<string, string>();
   for (const d of dayLabels ?? [])
     labelById.set(d.id as string, `Day ${d.day_index}${d.label ? ` (${d.label})` : ""}`);
@@ -236,7 +247,7 @@ export async function runWeeklyReview(
     .eq("program_id", program.id)
     .in("week_started_on", opts.restOfWeek ? [fromDate, wk.startedOn] : [fromDate]);
   const skipped = (skipRows ?? []).map((k) => ({
-    day: `${labelById.get(k.program_day_id as string) ?? "A training day"}${
+    day: `${nameOn(k.program_day_id as string, k.week_started_on as string) ?? "A training day"}${
       opts.restOfWeek ? (k.week_started_on === wk.startedOn ? " — this week" : " — last week") : ""
     }`,
     note: ((k.note as string | null) ?? "").trim() || null,
@@ -565,7 +576,7 @@ export async function runWeeklyReview(
         : opts.restOfWeek
           ? `TIMING: this is a mid-week redo (today ${today}, day ${daysBetween(wk.startedOn, today) + 1} of the week that started ${wk.startedOn}). You're reading last week AND this week so far. Days already done or skipped this week: ${
               Array.from(doneThisWeek)
-                .map((id) => labelById.get(id) ?? "a day")
+                .map((id) => nameOn(id, wk.startedOn) ?? "a day")
                 .join(", ") || "none"
             } — never change those; only plan the days still left this week.`
           : null,
@@ -614,8 +625,8 @@ export async function runWeeklyReview(
           .filter((x) => x.type !== "activity" && x.program_day_id)
           .sort((a, b) => String(a.performed_at).localeCompare(String(b.performed_at)))
           .map((x) => {
-            const lbl = (labelById.get(x.program_day_id as string) ?? "A session").replace(/^Day \d+ \((.*)\)$/, "$1");
             const d = localDate(tz, new Date(String(x.performed_at)));
+            const lbl = withoutLeftOut((nameOn(x.program_day_id as string, d) ?? "A session").replace(/^Day \d+ \((.*)\)$/, "$1"));
             return `${lbl.split(" — ")[0]} (${new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })})`;
           }),
       }),

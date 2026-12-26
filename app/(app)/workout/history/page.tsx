@@ -8,6 +8,7 @@ import { loadShareContext, sessionShare } from "@/lib/share-data";
 import { ShareButton } from "@/components/app/share-sheet";
 import { SessionSets } from "@/components/app/session-sets";
 import { splitDayLabel } from "@/lib/day-name";
+import { loadWeekLabels } from "@/lib/day-labels";
 import { WatchWorkouts } from "@/components/app/watch-workouts";
 
 export default async function WorkoutHistoryPage() {
@@ -53,12 +54,19 @@ export default async function WorkoutHistoryPage() {
   }
   // "Upper A · Push Focus" instead of "Strength", from the day it was logged on.
   const dayIds = Array.from(new Set(sessionList.map((s) => s.program_day_id as string | null).filter((x): x is string => !!x)));
-  const dayLabel = new Map<string, string>();
+  const dayLabel = new Map<string, string>(); // by session: the coach may rename a day for one week
   if (dayIds.length) {
-    const { data: dayRows } = await supabase.from("program_days").select("id, label, day_index").eq("user_id", user.id).in("id", dayIds);
-    for (const d of dayRows ?? []) {
-      const t = splitDayLabel(d.label as string | null, Number(d.day_index));
-      dayLabel.set(d.id as string, [t.main, t.sub].filter(Boolean).join(" · "));
+    const [{ data: dayRows }, weekLabel] = await Promise.all([
+      supabase.from("program_days").select("id, label, day_index").eq("user_id", user.id).in("id", dayIds),
+      loadWeekLabels(supabase, user.id),
+    ]);
+    const dayById = new Map((dayRows ?? []).map((d) => [d.id as string, d]));
+    for (const s of sessionList) {
+      const d = dayById.get(s.program_day_id as string);
+      if (!d) continue;
+      const date = localDate(tz, new Date(s.performed_at as string));
+      const t = splitDayLabel(weekLabel(d.id as string, date) ?? (d.label as string | null), Number(d.day_index));
+      dayLabel.set(s.id as string, [t.main, t.sub].filter(Boolean).join(" · "));
     }
   }
   const nameById = new Map<string, string>();
@@ -132,7 +140,7 @@ export default async function WorkoutHistoryPage() {
         const date = prettyDate(localDate(tz, new Date(sess.performed_at as string)));
         const share = shareCtx ? sessionShare(shareCtx, sess.id as string) : null;
         const title =
-          (sess.program_day_id ? dayLabel.get(sess.program_day_id as string) : null) ??
+          dayLabel.get(sess.id as string) ??
           ((sess.type as string | null) ?? "Session").replace(/^./, (c) => c.toUpperCase());
         const act = activityInfo.get(sess.id as string);
         const rows = Array.from(byEx.entries()).map(([exId, list]) => {

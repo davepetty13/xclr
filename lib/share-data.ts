@@ -19,7 +19,8 @@ import type {
   WeekCardData,
 } from "@/lib/share-cards";
 
-import { splitDayLabel } from "@/lib/day-name";
+import { splitDayLabel, withoutLeftOut } from "@/lib/day-name";
+import { loadWeekLabels, type WeekLabel } from "@/lib/day-labels";
 import { matchMove3D } from "@/lib/motion3d/moves";
 
 // Builds share-card data from the user's own rows (every query filtered by
@@ -60,6 +61,7 @@ export type ShareContext = {
   groups: Map<string, MuscleGroup>;
   goalLabel: string | null; // profiles.primary_goal in plain words ("Lose fat")
   days: Map<string, DayRow>;
+  weekLabel: WeekLabel;
   week: WeekCardData | null;
   weekPr: PrCardData | null;
 };
@@ -306,7 +308,7 @@ export async function loadShareContext(supabase: Supa, userId: string): Promise<
   const weightUnit: "kg" | "lbs" = profile?.weight_unit === "lbs" ? "lbs" : "kg";
   const goalLabel = isGoal(profile?.primary_goal) ? GOAL_LABEL[profile.primary_goal] : null;
 
-  const [status, { data: sessRows }, { data: setRows }, { data: exRows }, { data: dayRows }] =
+  const [status, { data: sessRows }, { data: setRows }, { data: exRows }, { data: dayRows }, weekLabel] =
     await Promise.all([
       getWeekStatus(supabase, userId, tz),
       supabase
@@ -321,6 +323,7 @@ export async function loadShareContext(supabase: Supa, userId: string): Promise<
         .order("set_index", { ascending: true }),
       supabase.from("exercises").select("id, name, category").eq("user_id", userId),
       supabase.from("program_days").select("id, day_index, label, program_id").eq("user_id", userId),
+      loadWeekLabels(supabase, userId),
     ]);
 
   const sessions = new Map<string, SessionRow>();
@@ -380,6 +383,7 @@ export async function loadShareContext(supabase: Supa, userId: string): Promise<
     groups,
     goalLabel,
     days,
+    weekLabel,
     week: null,
     weekPr: null,
   };
@@ -395,8 +399,15 @@ function inCurrentWeek(ctx: ShareContext, at: string): boolean {
   return !!ctx.status && Date.parse(at) >= Date.parse(ctx.status.weekStartISO);
 }
 
-function sessionTitle(ctx: ShareContext, s: SessionRow) {
+// The day as it was that week: the coach's new name wins over the program's.
+function dayOf(ctx: ShareContext, s: SessionRow): DayRow | undefined {
   const day = s.dayId ? ctx.days.get(s.dayId) : undefined;
+  const label = day && s.dayId ? ctx.weekLabel(s.dayId, localDate(ctx.tz, new Date(s.at))) : null;
+  return day && label ? { ...day, label: withoutLeftOut(label) } : day;
+}
+
+function sessionTitle(ctx: ShareContext, s: SessionRow) {
+  const day = dayOf(ctx, s);
   if (day && Number.isFinite(day.day_index))
     return { top: `DAY ${day.day_index}`, bottom: day.label ? day.label.toUpperCase() : null, word: day.label ?? s.type };
   return { top: (s.type ?? "Session").toUpperCase(), bottom: null, word: s.type };
@@ -456,7 +467,7 @@ export function shortDay(local: string): string {
 }
 
 function cleanName(ctx: ShareContext, sess: SessionRow, lifts: SessionLift[]): string {
-  const d = sess.dayId ? ctx.days.get(sess.dayId) : null;
+  const d = dayOf(ctx, sess);
   if (d) return splitDayLabel(d.label, d.day_index).main;
   return lifts.length === 1 ? lifts[0].name : "Workout";
 }
