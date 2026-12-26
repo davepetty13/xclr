@@ -92,7 +92,6 @@ export function LogSession({
   daySub,
   type,
   exercises,
-  week,
   rest: restPrefs,
   home = false,
   isDone = false,
@@ -103,7 +102,6 @@ export function LogSession({
   daySub: string | null; // "Push"
   type: string | null;
   exercises: LogExercise[];
-  week: { done: number; planned: number };
   rest: RestPrefs;
   home?: boolean; // "Train at home" is on (saved in the draft too)
   isDone?: boolean; // this day is already logged this week
@@ -867,9 +865,18 @@ export function LogSession({
             {[daySub, `${exercises.length} exercise${exercises.length === 1 ? "" : "s"}`, `${totalSets} set${totalSets === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
           </p>
         </div>
-        <Ring size={84} arcs={[{ pct: week.planned ? week.done / week.planned : 0, color: "green" }]} label={`${week.done} of ${week.planned} sessions done this week`}>
-          {week.done}/{week.planned}
-        </Ring>
+        {/* Today's exercises, like the words beside it. The week's count is under This week. */}
+        {isDone && !totalLogged ? (
+          <Ring size={84} arcs={[{ pct: 1, color: "green" }]} label="Done this week">
+            <span className="text-green">
+              <Check />
+            </span>
+          </Ring>
+        ) : (
+          <Ring size={84} arcs={[{ pct: exDone / exercises.length, color: "green" }]} label={`${exDone} of ${exercises.length} exercises done`}>
+            {exDone}/{exercises.length}
+          </Ring>
+        )}
       </div>
 
       <button

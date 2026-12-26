@@ -237,7 +237,6 @@ export default async function WorkoutTodayPage({
           daySub={title.sub}
           type={day.type}
           exercises={exercises}
-          week={{ done: status.doneCount, planned: status.plannedCount }}
           rest={toRestPrefs(restRow)}
           home={atHome}
           isDone={day.done}
