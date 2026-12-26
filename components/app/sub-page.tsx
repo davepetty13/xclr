@@ -20,7 +20,7 @@ export function SubPage({
       <header className="flex min-h-[44px] items-center gap-1">
         <BackLink fallback={back} label={backLabel} />
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">{title}</h1>
+          <h1 className="break-words font-display text-2xl font-bold tracking-[-0.02em] text-ink">{title}</h1>
           {hint ? <p className="text-xs text-muted">{hint}</p> : null}
         </div>
       </header>

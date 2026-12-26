@@ -5,7 +5,7 @@ import { TopActions } from "@/components/app/top-actions";
 import { mealForLocalTime, todayWindow } from "@/lib/time";
 import { getCurrentUser } from "@/lib/session";
 
-export default async function FoodPage() {
+export default async function FoodPage({ searchParams }: { searchParams: { logged?: string } }) {
   const supabase = createClient();
   const user = await getCurrentUser();
   if (!user) return null;
@@ -34,6 +34,14 @@ export default async function FoodPage() {
     .order("times_logged", { ascending: false })
     .limit(12);
 
+  const { data: recipes, error: recipesError } = await supabase
+    .from("recipes")
+    .select("id, name, kcal_100g, protein_100g")
+    .eq("user_id", user.id)
+    .order("last_used_at", { ascending: false })
+    .limit(200);
+  if (recipesError) console.error(`[food recipes] ${recipesError.message}`);
+
   // The user's day ("My day ends"), which may still be yesterday after midnight.
   const dateLabel = new Date(`${win.date}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
@@ -49,6 +57,12 @@ export default async function FoodPage() {
       defaultMeal={mealForLocalTime(new Date(), tz)}
       topActions={<TopActions />}
       loadError={!!foodsError}
+      justLogged={searchParams.logged === "1"}
+      recipes={
+        recipesError
+          ? null
+          : (recipes ?? []).map((r) => ({ id: r.id as string, name: r.name as string, kcal: Number(r.kcal_100g) || 0, protein_g: Number(r.protein_100g) || 0 }))
+      }
       calTarget={Number(profile?.daily_calorie_target) || 2200}
       proteinTarget={Number(profile?.daily_protein_target) || 150}
       foods={(foods ?? []).map((f) => ({

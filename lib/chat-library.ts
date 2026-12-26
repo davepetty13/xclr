@@ -19,6 +19,7 @@ export type CardFood = {
   fat_g: number | null;
   is_estimate: boolean;
   library_id?: string | null;
+  recipe_id?: string | null; // my recipe × grams
   user_stated?: boolean; // the user typed these numbers → they beat the library and any estimate
 };
 

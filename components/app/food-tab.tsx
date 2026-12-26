@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,7 +8,7 @@ import {
   removeFoodLog,
   quickAddFromLibrary,
 } from "@/app/(app)/food/actions";
-import { Ring } from "@/components/app/ui";
+import { Chevron, Ring } from "@/components/app/ui";
 import { BarcodeScanner } from "@/components/app/barcode-scanner";
 
 type FoodRow = {
@@ -30,6 +30,8 @@ type LibRow = {
   protein_g: number | null;
 };
 
+type RecipeRow = { id: string; name: string; kcal: number; protein_g: number }; // per 100 g
+
 const SELECT_MEALS = ["breakfast", "lunch", "dinner", "snack"] as const;
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -42,6 +44,8 @@ export function FoodTab({
   calTarget,
   proteinTarget,
   loadError = false,
+  justLogged = false,
+  recipes,
   userId,
   topActions,
 }: {
@@ -52,22 +56,30 @@ export function FoodTab({
   calTarget: number;
   proteinTarget: number;
   loadError?: boolean;
+  justLogged?: boolean; // back from logging a recipe portion
+  recipes: RecipeRow[] | null; // null = couldn't load
   userId: string;
   topActions: React.ReactNode;
 }) {
   const router = useRouter();
   const [meal, setMeal] = useState<string>(defaultMeal);
-  const [added, setAdded] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(justLogged && foods.length ? `Logged ${foods[foods.length - 1].name}, ${foods[foods.length - 1].serving ?? ""}.` : null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<FoodRow | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    // Said once, not again on a reload.
+    if (justLogged) window.history.replaceState(window.history.state, "", "/food");
+  }, [justLogged]);
 
   const kcalEaten = foods.reduce((s, f) => s + (Number(f.kcal) || 0), 0);
   const proteinNow = foods.reduce((s, f) => s + (Number(f.protein_g) || 0), 0);
   const left = calTarget - kcalEaten;
 
   const q = query.trim().toLowerCase();
+  const shownRecipes = (recipes ?? []).filter((r) => !q || r.name.toLowerCase().includes(q));
   const shown = q ? library.filter((l) => l.name.toLowerCase().includes(q)) : library;
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string; note?: string }>) {
@@ -140,7 +152,7 @@ export function FoodTab({
         </p>
       ) : null}
 
-      {library.length ? (
+      {library.length || recipes?.length ? (
         <label className="field flex items-center gap-2.5 text-muted">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true" className="shrink-0">
             <circle cx="11" cy="11" r="7" />
@@ -165,13 +177,48 @@ export function FoodTab({
         ))}
       </div>
 
+      <p role="status" className="text-sm font-semibold text-green empty:hidden">
+        {added}
+      </p>
+
+      <section aria-labelledby="rec-h">
+        <div className="flex min-h-[44px] items-center justify-between gap-3">
+          <h2 id="rec-h" className="text-xs font-semibold text-muted">
+            Your recipes
+          </h2>
+          <Link href="/food/recipe/new" className="btn-text">
+            New recipe
+          </Link>
+        </div>
+        {recipes == null ? (
+          <p className="text-sm text-muted">Couldn&apos;t load your recipes. Try again in a moment.</p>
+        ) : recipes.length === 0 ? (
+          <p className="text-sm text-muted">Cooked a batch? List what went in once, then log any portion by weight.</p>
+        ) : shownRecipes.length === 0 ? (
+          <p className="text-sm text-muted">No recipe matches “{query}”.</p>
+        ) : (
+          <ul className="rows">
+            {shownRecipes.map((r) => (
+              <li key={r.id}>
+                <Link href={`/food/recipe/${r.id}?meal=${meal}`} className="row">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-semibold text-ink">{r.name}</span>
+                    <span className="tnum block text-xs text-muted">
+                      Per 100 g · {fmt(r.kcal)} kcal · {fmt(r.protein_g)} g protein
+                    </span>
+                  </span>
+                  <Chevron />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section aria-labelledby="lib-h">
         <h2 id="lib-h" className="text-xs font-semibold text-muted">
           Your library{library.length ? <> · tap to add to <span className="capitalize">{meal}</span></> : null}
         </h2>
-        <p role="status" className="pt-1 text-sm font-semibold text-green empty:hidden">
-          {added}
-        </p>
         {library.length === 0 ? (
           <div className="flex flex-col gap-3 pt-2">
             <p className="text-sm text-muted">

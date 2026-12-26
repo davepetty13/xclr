@@ -1,5 +1,6 @@
 "use server";
 
+import { RECIPE_FIELDS, gramsLabel, joinNumbers, matchRecipe, matchRecipes, portion, sameDish, toRecipe, type Recipe } from "@/lib/recipes";
 import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { createClient } from "@/lib/supabase/server";
 import { AI_BUDGET_SECONDS, MODELS } from "@/lib/anthropic";
@@ -24,7 +25,9 @@ import {
 } from "@/lib/chat-prompts";
 import {
   matchLibraryMessage,
+  splitSegments,
   loggedFoodsLine,
+  stripMeal,
   fixedFoodLine,
   patchCard,
   type CardFood,
@@ -121,6 +124,29 @@ function fromLibrary(row: LibraryRow): CardFood {
   };
 }
 
+async function loadRecipes(supabase: Supa, userId: string): Promise<Recipe[]> {
+  const { data, error } = await supabase
+    .from("recipes")
+    .select(RECIPE_FIELDS)
+    .eq("user_id", userId)
+    .order("last_used_at", { ascending: false })
+    .limit(200);
+  if (error) console.error(`[chat recipes] ${error.message}`);
+  return (data ?? []).map((r) => toRecipe(r as Record<string, unknown>));
+}
+
+// A weighed portion of my own recipe: plain maths, already confirmed numbers.
+function fromRecipe(r: Recipe, grams: number): CardFood {
+  return { name: r.name, serving: gramsLabel(grams), ...portion(r.per100, grams), is_estimate: false, user_stated: true, recipe_id: r.id };
+}
+
+async function touchRecipes(supabase: Supa, userId: string, items: CardFood[]) {
+  const ids = Array.from(new Set(items.map((f) => f.recipe_id).filter((x): x is string => !!x)));
+  if (!ids.length) return;
+  const { error } = await supabase.from("recipes").update({ last_used_at: new Date().toISOString() }).eq("user_id", userId).in("id", ids);
+  if (error) console.error(`[chat recipe touch] ${error.message}`);
+}
+
 function normServing(v: string | null | undefined): string {
   return (v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -140,6 +166,7 @@ function sameServing(stated: string | null, saved: string | null): boolean {
 function resolveWithLibrary(items: CardFood[], lib: LibraryRow[]): CardFood[] {
   const byLower = new Map(lib.map((r) => [r.name.toLowerCase(), r]));
   return items.map((f) => {
+    if (f.recipe_id) return f; // my recipe, by weight
     // Numbers the user typed beat the library too.
     if (f.user_stated) return { ...f, library_id: null, is_estimate: false };
     const known = byLower.get(f.name.trim().toLowerCase());
@@ -187,7 +214,7 @@ async function insertFoods(
     protein_g: f.protein_g,
     carbs_g: f.carbs_g,
     fat_g: f.fat_g,
-    source: f.library_id ? "library" : "chat",
+    source: f.recipe_id ? "recipe" : f.library_id ? "library" : "chat",
     is_estimate: f.library_id ? false : f.is_estimate,
   }));
   const { data, error } = await supabase.from("food_logs").insert(rows).select("id");
@@ -515,10 +542,44 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
   let parsed: ParsedInput | null = null;
 
   if (!askOnly) {
-    const lib = await loadLibrary(supabase, userId);
+    const [lib, recipes] = await Promise.all([loadLibrary(supabase, userId), loadRecipes(supabase, userId)]);
+
+    // ---- 1. "150 g of my chicken batch": my recipe × grams, no AI. ----
+    const said = stripMeal(clean);
+    const askOrPast = /\?|\b(yesterday|kahapon|last|ago)\b/i.test(clean);
+    const single = askOrPast ? null : matchRecipe(said.rest, recipes);
+    // Longer messages go to the parser; my recipes in them keep my numbers.
+    const batches = single || clean.includes("?") ? [] : matchRecipes(splitSegments(joinNumbers(clean)), recipes);
+    // A saved dish with the same name wins when no weight was given.
+    const saved = matchLibraryMessage(clean, lib);
+    const mine = saved ? (single?.kind === "log" ? single : null) : (single ?? batches.find((b) => b.kind === "ask") ?? null);
+    if (mine?.kind === "ask") {
+      const totals = await todayTotals(supabase, userId, win);
+      const messageId = await persistTurn(supabase, userId, clean, mine.question, []);
+      return { ok: true, reply: mine.question, cards: [], messageId, kcal_today: totals.kcal, protein_today: totals.protein };
+    }
+    if (mine) {
+      const written = await insertFoods(supabase, userId, [fromRecipe(mine.recipe, mine.grams)], said.meal, new Date().toISOString(), tz);
+      if (!written) return { ok: false, error: "Couldn't save that. Try again." };
+      await touchRecipes(supabase, userId, written);
+      const totals = await todayTotals(supabase, userId, win);
+      const card: ChatCard = {
+        key: newKey(0),
+        kind: "food",
+        meal: said.meal,
+        via: "library",
+        items: written,
+        kcal_today: totals.kcal,
+        protein_today: totals.protein,
+        status: "logged",
+      };
+      const reply = loggedFoodsLine(said.meal, written.map((f) => `${f.name}, ${f.serving}`), totals.kcal, totals.protein);
+      const messageId = await persistTurn(supabase, userId, clean, reply, [card]);
+      return { ok: true, reply, cards: [card], messageId, kcal_today: totals.kcal, protein_today: totals.protein };
+    }
 
     // ---- 1a. Library-first: every piece is a saved dish → no AI at all. ----
-    const match = matchLibraryMessage(clean, lib);
+    const match = saved;
     if (match) {
       const items = match.rows.map(fromLibrary);
       const written = await insertFoods(supabase, userId, items, match.meal, new Date().toISOString(), tz);
@@ -651,6 +712,11 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
           // "Stated" only when the kcal or protein number really is in the message.
           const stated =
             f.user_stated_numbers && (appearsIn(f.kcal, typedNums) || appearsIn(f.protein_g, typedNums));
+          const at = stated ? -1 : batches.findIndex((b) => b.kind === "log" && sameDish(f.name, b.recipe));
+          if (at >= 0) {
+            const [b] = batches.splice(at, 1); // each weight typed is used once
+            if (b.kind === "log") return fromRecipe(b.recipe, b.grams);
+          }
           return {
             name: f.name,
             serving: f.serving,
@@ -677,11 +743,12 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
         if (!ok) failed.push("some of the food");
         if (written.length) {
           await bumpLibrary(supabase, userId, written, lib);
+          await touchRecipes(supabase, userId, written);
           todayFoodCard = {
             key: newKey(cards.length),
             kind: "food",
             meal,
-            via: written.every((f) => f.library_id) ? "library" : "parse",
+            via: written.every((f) => f.library_id || f.recipe_id) ? "library" : "parse",
             items: written,
             kcal_today: 0,
             protein_today: 0,
@@ -1044,6 +1111,7 @@ export async function addPastFoods(
       fat_g: nnum(f.fat_g),
       is_estimate: f.is_estimate !== false,
       user_stated: f.user_stated === true && f.is_estimate === false,
+      recipe_id: typeof f.recipe_id === "string" && /^[0-9a-f-]{36}$/i.test(f.recipe_id) && f.is_estimate === false ? f.recipe_id : null,
     });
   }
   if (!cleanItems.length) return { ok: false, error: "Nothing to add." };
@@ -1053,6 +1121,7 @@ export async function addPastFoods(
   const written = await insertFoods(supabase, userId, resolved, cleanMeal(meal), noonOnLocalDateISO(date, tz));
   if (!written) return { ok: false, error: "Couldn't add those. Try again." };
   await bumpLibrary(supabase, userId, written, lib);
+  await touchRecipes(supabase, userId, written);
   await patchCard(supabase, userId, ref, { status: "added", added_date: date, items: written });
   return { ok: true };
 }

@@ -29,6 +29,7 @@ const OPTIONAL_TABLES = [
   "health_workouts",
   "notification_prefs",
   "notifications",
+  "recipes",
 ] as const;
 
 // GET /profile/export — the signed-in user's own rows as a JSON download.
