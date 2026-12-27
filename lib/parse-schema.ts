@@ -214,6 +214,19 @@ function nonNeg(v: unknown): number | null {
   return n !== null && n >= 0 ? n : null;
 }
 
+const FOOD_NUMBERS = ["kcal", "protein_g", "carbs_g", "fat_g"] as const;
+export const hasNumbers = (f: ParsedFood) => FOOD_NUMBERS.some((k) => f[k] != null);
+
+// The parser sometimes misreads a clear log, mostly the first one after a break:
+// it "fixes" a row that isn't there, or lists the foods without estimating them.
+// Those get one more read before the user is asked anything.
+export function misread(p: ParsedInput, hasRecentFoods: boolean): "nothing_to_fix" | "no_numbers" | null {
+  if (p.needs_clarification) return null;
+  if (p.correction && !hasRecentFoods && !p.foods.some(hasNumbers)) return "nothing_to_fix";
+  if (p.foods.some((f) => !hasNumbers(f))) return "no_numbers";
+  return null;
+}
+
 // The numbers typed in a message ("1,200 kcal", "325ml", "30g") — used to check
 // that a "user stated" number really was typed, not estimated.
 export function numbersInText(text: string): number[] {

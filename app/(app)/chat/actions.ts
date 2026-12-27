@@ -9,6 +9,8 @@ import { generateJson } from "@/lib/ai-json";
 import {
   PARSE_JSON_SCHEMA,
   normalizeParse,
+  hasNumbers,
+  misread,
   numbersInText,
   appearsIn,
   MEALS,
@@ -17,6 +19,7 @@ import {
 } from "@/lib/parse-schema";
 import {
   PARSE_SYSTEM_PROMPT,
+  REREAD_NOTE,
   buildCoachSystemPrompt,
   parseUserMessage,
   type CoachContext,
@@ -263,7 +266,9 @@ type RecentFood = FoodSnapshot & { id: string; meal: string | null; logged_at: s
 const RECENT_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 // What the parser may refer back to: the user's last ≤3 food logs from the last
-// 2 hours (newest first, so index 0 = most recent) and the previous exchange.
+// 2 hours (newest first, so index 0 = most recent) and the previous exchange,
+// if that was in the last 2 hours too. An older one only misleads it: a new
+// meal looked like a fix to yesterday's.
 async function loadRecentContext(
   supabase: Supa,
   userId: string
@@ -297,6 +302,7 @@ async function loadRecentContext(
     .from("messages")
     .select("role, content")
     .eq("user_id", userId)
+    .gte("created_at", new Date(now - RECENT_WINDOW_MS).toISOString())
     .order("created_at", { ascending: false })
     .limit(2);
   if (mErr) console.error(`[chat recent messages] ${mErr.message}`);
@@ -326,7 +332,7 @@ const NUM_FIELDS = ["kcal", "protein_g", "carbs_g", "fat_g"] as const;
 // Only fields the user stated (or that follow from a new amount) change.
 function planCorrection(c: ParsedCorrection, recent: RecentFood[], text: string): FixPlan {
   if (!recent.length)
-    return { ok: false, question: "I don't see anything logged in the last 2 hours to fix. What should I log?" };
+    return { ok: false, question: "I can only change food logged here in the last 2 hours. For food from earlier today, use the Food tab. If this is new, tell me the food and how much." };
   const target = c.target_index >= 0 ? recent[c.target_index] : undefined;
   if (!target) {
     const names = Array.from(new Set(recent.map((r) => r.name)));
@@ -603,19 +609,30 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
 
     // ---- 1b. Haiku parser, with recent context so "that" / "you logged it wrong" resolve. ----
     const recent = await loadRecentContext(supabase, userId);
-    const parseResult = await generateJson({
-      job: "parse",
-      system: PARSE_SYSTEM_PROMPT,
-      user: parseUserMessage(clean, win.date, recent.prompt),
-      schema: PARSE_JSON_SCHEMA,
-      toolName: "log_entry",
-      maxTokens: 2000,
-      deadline,
-      effort: "low",
-      track: { supabase, userId },
-    });
+    const read = (note?: string) =>
+      generateJson({
+        job: "parse",
+        system: PARSE_SYSTEM_PROMPT,
+        user: parseUserMessage(clean, win.date, recent.prompt, note),
+        schema: PARSE_JSON_SCHEMA,
+        toolName: "log_entry",
+        maxTokens: 2000,
+        deadline,
+        effort: "low",
+        track: { supabase, userId },
+      });
+    const parseResult = await read();
     if (!parseResult.ok) return { ok: false, error: parseResult.error, limited: parseResult.limited };
     parsed = normalizeParse(parseResult.data);
+    const wrong = misread(parsed, recent.foods.length > 0);
+    if (wrong) {
+      console.error(`[chat parse] misread: ${wrong}; reading again`);
+      const again = await read(REREAD_NOTE[wrong]);
+      // Still a question at worst: the checks below run on whichever read we keep.
+      if (again.ok) parsed = normalizeParse(again.data);
+    }
+    // Nothing recent to fix, but the food itself was read: that's a new log.
+    if (parsed.correction && !recent.foods.length && parsed.foods.some(hasNumbers)) parsed = { ...parsed, correction: null };
 
     // A correction updates the old row — never also log the same item again.
     if (parsed.correction) {
@@ -632,9 +649,8 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
     {
       const foodsIn = parsed.foods.length;
       const setsIn = parsed.workout?.sets.length ?? 0;
-      const foods = parsed.foods.filter((f) =>
-        [f.kcal, f.protein_g, f.carbs_g, f.fat_g].some((v) => v != null)
-      );
+      const foods = parsed.foods.filter(hasNumbers);
+      const unread = parsed.foods.find((f) => !hasNumbers(f));
       const sets = (parsed.workout?.sets ?? []).filter(
         (x) =>
           x.load_value != null ||
@@ -647,7 +663,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
           ...parsed,
           needs_clarification:
             foods.length < foodsIn
-              ? "What did you have, and roughly how much?"
+              ? `I couldn't work out the ${unread?.name ?? "food"}. Roughly how much was it? Send the whole list again, nothing is saved yet.`
               : "What did you do for those sets — weight and reps?",
         };
       }
