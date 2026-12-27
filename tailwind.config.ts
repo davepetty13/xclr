@@ -38,6 +38,9 @@ const config: Config = {
         "switch-off": "var(--switch-off)",
         scrim: "var(--scrim)",
         "tour-dot": "var(--tour-dot)",
+        // The camera is always dark, so these are the same in both looks.
+        "mark-ember": "var(--mark-ember)",
+        "mark-bg": "var(--mark-bg)",
         night: {
           DEFAULT: "var(--night)",
           text: "var(--night-text)",

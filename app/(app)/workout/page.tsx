@@ -15,6 +15,8 @@ import { shortDayWord, splitDayLabel } from "@/lib/day-name";
 import { toRestPrefs } from "@/lib/look";
 import { GroupTitle, LinkRow } from "@/components/app/ui";
 import { isOwnerId } from "@/lib/owner";
+import { COUNT_MOVES, restingUntil } from "@/lib/rep-count";
+import { matchMove3D } from "@/lib/motion3d/moves";
 import { getCurrentUser } from "@/lib/session";
 import { getPlanState } from "@/lib/weekly-plan";
 import { WeekPlanCard } from "@/components/app/week-plan-card";
@@ -103,8 +105,18 @@ export default async function WorkoutTodayPage({
     ? normalizeEquipment(profileRow?.home_equipment)
     : homeDefaultsFromEquipment(profileRow?.equipment);
 
+  // "Count my reps" (owner only until it's proven): moves the camera can count,
+  // under a name we know exactly, and that no injury note rules out.
+  const limits = [...nb.injuries.map((x) => ({ avoid: x.avoid, until: x.until as string | null })), ...nb.health.map((x) => ({ avoid: x.avoid, until: null }))];
+  const countKeyFor = (name: string): string | null => {
+    if (!isOwnerId(user.id) || nb.failed) return null;
+    const hit = matchMove3D(name);
+    const m = hit?.exact ? COUNT_MOVES.find((x) => x.key === hit.move.key) : undefined;
+    return m && !restingUntil(m, limits) ? m.key : null;
+  };
+
   let swappedCount = 0;
-  const exercises: LogExercise[] = dayPlan.items.map((it) => {
+  const planned: LogExercise[] = dayPlan.items.map((it) => {
     const gym: LogExercise = {
       rowKey: it.key,
       exerciseId: it.exercise_id,
@@ -154,6 +166,7 @@ export default async function WorkoutTodayPage({
       subline: null,
     };
   });
+  const exercises = planned.map((e) => ({ ...e, countKey: e.activity ? null : countKeyFor(e.name) }));
   const dayName = `Day ${day.day_index}${day.label ? ` · ${day.label}` : ""}`;
 
   const title = splitDayLabel(day.label, day.day_index);

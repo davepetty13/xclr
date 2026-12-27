@@ -4,22 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { Chevron, GroupTitle, RowText } from "@/components/app/ui";
 import { Exercise3D } from "@/components/app/exercise-3d";
 import { Switch } from "@/components/app/switch";
-import { COUNT_MOVES, compare, type CountMove } from "@/lib/rep-count";
+import { COUNT_MOVES, GROUPS, type CountMove } from "@/lib/rep-count";
 import { MOVES_3D } from "@/lib/motion3d/moves";
-import { RepCamera, type CameraSet } from "./rep-camera";
-
-type Result = { move: string; camera: number; real: number; fps: number; slow: boolean; at: string; skipped?: number };
-const KEY = "xclr-rep-test-v1";
-const GROUPS = ["Arms and shoulders", "Legs", "Floor", "Cardio"] as const;
-
-function readSaved(): Result[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(v) ? v : [];
-  } catch {
-    return [];
-  }
-}
+import { RepCamera, type CameraSet } from "@/components/app/rep-camera";
+import { readChecks, saveCheck, writeChecks, type RepCheck } from "@/lib/rep-checks";
 
 export function RepTest({ resting }: { resting: Record<string, string> }) {
   const [move, setMove] = useState<CountMove | null>(null);
@@ -27,12 +15,13 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
   const [aloud, setAloud] = useState(true);
   const [set, setSet] = useState<CameraSet | null>(null);
   const [real, setReal] = useState(0);
-  const [results, setResults] = useState<Result[]>([]);
+  const [find, setFind] = useState("");
+  const [results, setResults] = useState<RepCheck[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const first = useRef(true);
   const openRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => setResults(readSaved()), []);
+  useEffect(() => setResults(readChecks()), []);
 
   // Each step starts at its top, and screen readers land there.
   const step = set ? "done" : move ? "setup" : "pick";
@@ -45,18 +34,15 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
     topRef.current?.focus();
   }, [step]);
 
-  const keep = (next: Result[]) => {
+  const keep = (next: RepCheck[]) => {
     setResults(next);
     setCopied(null);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-    } catch {
-      // Private browsing: the list still shows until you leave.
-    }
+    writeChecks(next);
   };
   const save = () => {
     if (!move || !set) return;
-    keep([{ move: move.name, camera: set.reps.length, real, skipped: set.skipped, fps: set.fps, slow: set.slow, at: new Date().toISOString() }, ...results].slice(0, 60));
+    setResults(saveCheck({ move: move.name, camera: set.reps.length, real, skipped: set.skipped, fps: set.fps, slow: set.slow }));
+    setCopied(null);
     setSet(null);
     setMove(null);
   };
@@ -72,7 +58,7 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
 
   if (step === "done" && move && set) {
     const n = set.reps.length;
-    const said = compare(set.reps, set.fps);
+    const said = set.said;
     const top = Math.max(...set.reps.map((r) => r.range), 1);
     return (
       <div ref={topRef} tabIndex={-1} className="flex flex-col gap-6 outline-none">
@@ -128,7 +114,7 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
         </div>
         {fig ? <Exercise3D key={move.key} move={fig} initialView={move.cam} showHud={false} /> : null}
         <ol className="flex list-decimal flex-col gap-2 pl-5 text-sm text-ink marker:text-muted">
-          <li>Prop your phone up, screen facing you.{move.group === "Floor" ? " On its side fits more of you." : ""}</li>
+          <li>Prop your phone up, screen facing you.{move.floor ? " On its side fits more of you." : ""}</li>
           <li>{move.stand}</li>
           <li>Hold still. It counts 3, 2, 1 and starts by itself.</li>
         </ol>
@@ -176,6 +162,7 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
     );
   }
 
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
   const off = COUNT_MOVES.filter((m) => resting[m.key]);
   const untils = Array.from(new Set(off.map((m) => resting[m.key])));
   return (
@@ -210,10 +197,16 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
           </p>
         </section>
       ) : null}
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-semibold text-ink">
+          Find a move <span className="tnum font-normal text-muted">({COUNT_MOVES.length - off.length} to pick from)</span>
+        </span>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Curl, squat, band…" autoComplete="off" className="field" />
+      </label>
       {GROUPS.map((g) => {
-        const list = COUNT_MOVES.filter((m) => m.group === g && !resting[m.key]);
+        const list = COUNT_MOVES.filter((m) => m.group === g && !resting[m.key] && words.every((w) => `${m.name} ${m.gear} ${m.group}`.toLowerCase().includes(w)));
         if (!list.length) return null;
-        const id = `g-${g.replace(/\W+/g, "-").toLowerCase()}`;
+        const id = `g-${g.toLowerCase()}`;
         return (
           <section key={g} aria-labelledby={id}>
             <GroupTitle id={id}>{g}</GroupTitle>
@@ -230,10 +223,16 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
           </section>
         );
       })}
+      {words.length && !COUNT_MOVES.some((m) => !resting[m.key] && words.every((w) => `${m.name} ${m.gear} ${m.group}`.toLowerCase().includes(w))) ? (
+        <p className="text-sm text-muted">The camera can&apos;t count that one yet.</p>
+      ) : null}
       {off.length ? (
         <section aria-labelledby="g-rest">
           <GroupTitle id="g-rest">Resting {untils.length === 1 ? untils[0] : "for now"}</GroupTitle>
-          <p className="text-sm text-muted">{off.map((m) => m.name).join(", ")}. Your coach notebook says to leave these alone.</p>
+          <p className="text-sm text-muted">
+            {off.slice(0, 6).map((m) => m.name).join(", ")}
+            {off.length > 6 ? ` and ${off.length - 6} more` : ""}. Your coach notebook says to leave these alone.
+          </p>
         </section>
       ) : null}
     </div>

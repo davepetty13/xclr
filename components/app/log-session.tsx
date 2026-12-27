@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { logSession, type SetInput } from "@/app/(app)/workout/actions";
 import { saveRest } from "@/app/(app)/profile/look-actions";
@@ -21,6 +22,11 @@ import { RestTimer, type Rest } from "@/components/app/rest-timer";
 import { Check, Chevron, Orb, Ring, RowText } from "@/components/app/ui";
 import { playBeep, primeAudio, soundOn } from "@/lib/beep";
 import type { RestPrefs } from "@/lib/look";
+import { saveCheck } from "@/lib/rep-checks";
+import type { CameraSet } from "@/components/app/rep-camera";
+
+// Loaded on the first tap: most sets are typed.
+const CountReps = dynamic(() => import("@/components/app/count-reps").then((m) => m.CountReps), { ssr: false });
 
 export type LogExercise = {
   // Row key for this day's list: the program_exercise id, a "This week only"
@@ -42,6 +48,7 @@ export type LogExercise = {
   target_rpe_low: number | null;
   target_rpe_high: number | null;
   coach_note: string | null;
+  countKey?: string | null; // the camera can count this move (lib/rep-count.ts)
 };
 
 type Cell = { load: string; reps: string; rpe: string };
@@ -131,6 +138,10 @@ export function LogSession({
   // "This set / 2 sets / All 3 left": how many sets the button logs.
   const [multi, setMulti] = useState(1);
   const [rest, setRest] = useState<Rest | null>(null);
+  // Camera rep counter: open for this set, and what it counted (this phone only).
+  const [counting, setCounting] = useState<string | null>(null); // the set it is open for
+  const [counted, setCounted] = useState<Record<string, CameraSet>>({});
+  const countBtnRef = useRef<HTMLButtonElement>(null);
   const [restAuto, setRestAuto] = useState(restPrefs.auto);
   const [loaded, setLoaded] = useState(false);
   // The exercise as it was when its first set was logged. Turning Train at home
@@ -170,6 +181,7 @@ export function LogSession({
   useEffect(() => {
     if (lastView.current === exParam) return;
     lastView.current = exParam;
+    setCounting(null); // leaving the exercise closes the camera for good
     if (exParam == null) {
       fromList.current = false;
       window.scrollTo(0, listScroll.current);
@@ -571,6 +583,9 @@ export function LogSession({
       const clean: Cell = { load: num(c.load) != null ? c.load.trim() : "", reps: c.reps.trim(), rpe: num(c.rpe) != null ? c.rpe.trim() : "" };
       const targets = editingSet != null ? [editingSet] : fill;
       remember(ex);
+      const cam = counted[k];
+      setCounted({}); // used up: undoing or redoing this set starts clean
+      if (cam && editingSet == null) saveCheck({ move: ex.name, camera: cam.reps.length, real: Math.round(num(c.reps) ?? 0), skipped: cam.skipped, fps: cam.fps, slow: cam.slow });
       setCells((all) => {
         const out = { ...all };
         for (const i of targets) out[key(ex.rowKey, i)] = { ...clean };
@@ -672,6 +687,51 @@ export function LogSession({
                 onChange={(v) => patch({ rpe: v })}
               />
             </div>
+            {ex.countKey && !timed && !hold && editingSet == null ? (
+              <div className="flex flex-col gap-1">
+                <button
+                  ref={countBtnRef}
+                  type="button"
+                  onClick={() => {
+                    primeAudio();
+                    // The tap is what lets an iPhone speak later on.
+                    if ("speechSynthesis" in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(" "));
+                    setCounting(k);
+                  }}
+                  className="btn-secondary w-full gap-2"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="text-green">
+                    <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7.5 12.5h9M12 12.5v3l-2 3M12 15.5l2 3" />
+                    <circle cx="12" cy="8.5" r="1.8" />
+                  </svg>
+                  {counted[k] ? "Count again" : "Count my reps"}
+                </button>
+                <p role="status" className="text-center text-xs text-muted">
+                  {counted[k]
+                    ? `Camera counted ${counted[k].reps.length}${counted[k].skipped ? `, skipped ${counted[k].skipped}` : ""}. Fix the reps if it's wrong. ${counted[k].said ?? ""}`
+                    : null}
+                </p>
+                {counting === k ? (
+                  <CountReps
+                    moveKey={ex.countKey}
+                    title={ex.name}
+                    goal={reps}
+                    eachSide={/\b(each|per)\b/i.test(reps ?? "")}
+                    onClose={() => {
+                      setCounting(null);
+                      setTimeout(() => countBtnRef.current?.focus(), 0);
+                    }}
+                    onDone={(s) => {
+                      setCounting(null);
+                      setCounted((all) => ({ ...all, [k]: s }));
+                      // Only fills the box. The set is saved by the Log button, like always.
+                      if (s.reps.length) patch({ reps: String(s.reps.length) });
+                      setTimeout(() => countBtnRef.current?.focus(), 0);
+                    }}
+                  />
+                ) : null}
+              </div>
+            ) : null}
             {editingSet == null && openSets.length > 1 ? (
               <div role="group" aria-label="How many sets to log like this" className="seg">
                 {openSets.map((_, i) => {

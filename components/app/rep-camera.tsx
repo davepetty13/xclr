@@ -3,13 +3,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFocusTrap } from "@/components/app/a11y";
-import { LINES, RepCounter, fit, stillness, type CountMove, type Fit, type Pose, type Rep } from "@/lib/rep-count";
+import { LINES, RepCounter, compare, fit, stillness, type CountMove, type Fit, type Pose, type Rep } from "@/lib/rep-count";
 
 // The camera screen. Pictures are read on the phone and dropped straight away:
 // nothing is recorded, uploaded or saved.
 
-// skipped = rep-sized moves that weren't the move picked.
-export type CameraSet = { reps: Rep[]; skipped: number; fps: number; slow: boolean };
+// skipped = rep-sized moves that weren't the move picked. said = you against you.
+export type CameraSet = { reps: Rep[]; skipped: number; said: string | null; fps: number; slow: boolean };
 type Stage = "opening" | "find" | "still" | "count" | "go" | "error";
 const WASM = "/pose/wasm-0.10.35";
 const MODEL = "/pose/pose-lite-1.task";
@@ -23,6 +23,16 @@ const FIT_LINE: Record<Fit, string> = {
   ok: "Got you. Hold still",
 };
 
+// Orange lines always come with the reason. Green only means "counted".
+const WHY = {
+  other: "Not counted: different move",
+  short: "Counted, but shorter than your first ones",
+  gone: "Step back until you fit",
+} as const;
+type Why = keyof typeof WHY;
+const WHY_MS = 2200;
+const GONE_MS = 900; // a hand leaving the picture for a moment is fine
+
 function say(text: string) {
   if (!("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel(); // fast reps: the newest number wins
@@ -32,7 +42,7 @@ function say(text: string) {
   window.speechSynthesis.speak(u);
 }
 
-export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: CountMove; aloud: boolean; onAloud: (on: boolean) => void; onDone: (s: CameraSet) => void; onClose: () => void }) {
+export function RepCamera({ move, title, goal, eachSide = false, aloud, onAloud, onDone, onClose }: { move: CountMove; title?: string; goal?: string | null; eachSide?: boolean; aloud: boolean; onAloud: (on: boolean) => void; onDone: (s: CameraSet) => void; onClose: () => void }) {
   const headingId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -42,6 +52,7 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
   const [three, setThree] = useState(3);
   const [count, setCount] = useState(0);
   const [skipped, setSkipped] = useState(0);
+  const [why, setWhy] = useState<Why | null>(null);
   const [error, setError] = useState("");
   const finishRef = useRef<() => void>(() => {});
   const onDoneRef = useRef(onDone);
@@ -76,7 +87,8 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
       if (done || dead) return;
       done = true;
       const secs = (lastRead - goAt) / 1000;
-      const out = { reps: counter?.reps ?? [], skipped: counter?.skipped ?? 0, fps: goAt && secs > 0.5 ? Math.round(frames / secs) : 0, slow };
+      const fps = goAt && secs > 0.5 ? Math.round(frames / secs) : 0;
+      const out = { reps: counter?.reps ?? [], skipped: counter?.skipped ?? 0, said: counter ? compare(counter.reps, fps) : null, fps, slow };
       if (aloudRef.current) say("Done");
       stop();
       onDoneRef.current(out);
@@ -133,7 +145,8 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
       setLine(FIT_LINE.none);
       const css = getComputedStyle(document.documentElement);
       const good = css.getPropertyValue("--mark-green").trim();
-      const wait = css.getPropertyValue("--night-text").trim();
+      const dark = css.getPropertyValue("--mark-bg").trim();
+      const bad = css.getPropertyValue("--mark-ember").trim();
       let phase: "find" | "count" | "go" = "find";
       let before: Pose | null = null;
       let stillFrom = 0;
@@ -143,6 +156,15 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
       let lastTime = -1;
       let errors = 0;
       let was: Fit | "" = "";
+      let orange: Why | null = null;
+      let orangeTill = 0;
+      let outFrom = 0;
+      const warn = (w: Why | null, till = Infinity) => {
+        orangeTill = till;
+        if (orange === w) return;
+        orange = w;
+        setWhy(w);
+      };
 
       const draw = (p: Pose | null, ok: boolean) => {
         const c = canvasRef.current;
@@ -155,10 +177,12 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
         if (!g) return;
         g.clearRect(0, 0, c.width, c.height);
         if (!p) return;
-        g.strokeStyle = ok ? good : wait;
-        g.lineWidth = Math.max(3, c.width / 110);
         g.lineCap = "round";
-        for (const [a, b] of LINES) {
+        const wide = Math.max(3, c.width / 110);
+        // A dark edge first, so the colour shows against any room.
+        for (const edge of [true, false]) for (const [a, b] of LINES) {
+          g.strokeStyle = edge ? dark : ok ? good : bad;
+          g.lineWidth = edge ? wide * 1.9 : wide;
           const A = p.img[a];
           const B = p.img[b];
           if (Math.min(A.visibility ?? 0, B.visibility ?? 0) < 0.4) continue;
@@ -196,7 +220,7 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
           return;
         }
         const f = fit(p, move);
-        draw(p, phase === "go" ? !!p : f === "ok");
+        if (phase !== "go") draw(p, f === "ok");
 
         if (phase === "go") {
           frames++;
@@ -206,14 +230,26 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
             const counted = counter?.push(p, now);
             if (counter && counter.skipped > missed) {
               setSkipped(counter.skipped);
+              warn("other", now + WHY_MS);
               if (aloudRef.current) say("Not counted");
             }
             if (counter && counted) {
               const n = counter.reps.length;
               setCount(n);
+              if (counter.short) warn("short", now + WHY_MS);
+              else warn(null);
               if (aloudRef.current) say(String(n));
             }
           } else goneFrom ||= now;
+          if (orange !== "gone" && now > orangeTill) warn(null);
+          if (f === "none" || f === "out") {
+            outFrom ||= now;
+            if (now - outFrom > GONE_MS && (!orange || orange === "gone")) warn("gone");
+          } else {
+            outFrom = 0;
+            if (orange === "gone") warn(null);
+          }
+          draw(p, !orange);
           // Over by itself: you left, or nothing happened for a while.
           if (counter?.reps.length && ((goneFrom && now - goneFrom > 4000) || now - counter.lastMove > 12000)) finish();
           return;
@@ -332,15 +368,17 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
           {aloud ? "Sound on" : "Sound off"}
         </button>
       </div>
-      <div className="flex shrink-0 flex-col items-center justify-center gap-2 px-5 pb-4 pt-2 text-center portrait:min-h-[39%] landscape:w-[38%]">
+      <div className="flex shrink-0 flex-col items-center gap-2 overflow-y-auto px-5 pb-4 pt-2 text-center [justify-content:safe_center] portrait:min-h-[39%] landscape:w-[38%]">
         <h2 id={headingId} className="text-sm text-night-muted">
-          {move.name}
+          {title ?? move.name}
+          {goal ? <span className="tnum"> · aim for {goal}</span> : null}
         </h2>
         <p role="status" className="sr-only">
-          {stage === "error" ? error : stage === "go" ? (skipped ? `${count}. ${skipped} skipped, not a ${move.name.toLowerCase()}` : count ? String(count) : "Go") : stage === "count" ? `Starting in ${three}` : line}
+          {/* With sound on, the numbers and reasons are already spoken. */}
+          {stage === "error" ? error : stage === "go" ? (aloud ? "" : (why ? WHY[why] : String(count || "Go"))) : stage === "count" ? (aloud ? "" : `Starting in ${three}`) : line}
         </p>
         {stage === "go" || stage === "count" ? (
-          <p aria-hidden="true" className="tnum font-display text-[clamp(96px,22vh,190px)] font-bold leading-[0.9] tracking-[-0.04em] landscape:text-[clamp(96px,44vh,200px)]">
+          <p aria-hidden="true" className="tnum font-display text-[clamp(96px,22vh,190px)] font-bold leading-[0.9] tracking-[-0.04em] landscape:text-[clamp(72px,32vh,200px)]">
             {stage === "go" ? count : three}
           </p>
         ) : (
@@ -348,9 +386,16 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
             {stage === "error" ? error : line}
           </p>
         )}
-        {stage === "go" && skipped ? (
-          <p aria-hidden="true" className="text-sm text-night-text">
-            {skipped} skipped: didn&apos;t look like this move
+        {stage === "go" ? (
+          <p aria-hidden="true" className="grid min-h-[52px] place-items-center text-sm font-semibold">
+            {why ? <span className="rounded-chip bg-mark-ember px-3 py-1 text-mark-bg">{WHY[why]}</span> : skipped ? <span className="font-normal text-night-muted">{skipped} skipped, different move</span> : null}
+          </p>
+        ) : null}
+        {stage === "opening" || stage === "find" || stage === "still" ? (
+          <p className="text-sm text-night-muted">
+            {move.stand}
+            {eachSide && !move.pairs ? " Do one side, then finish. Log that number: it's reps for each side." : ""}
+            {move.floor ? " Your phone on its side fits more of you." : ""}
           </p>
         ) : null}
         {stage === "go" ? (
