@@ -103,6 +103,80 @@ export const COUNT_MOVES: CountMove[] = [
   { key: "burpee", name: "Burpee", group: "Cardio", gear: "No equipment", stand: "Side to the camera, about 3 metres away.", cam: "side", loads: ["legs", "jump", "upper"], value: chestLow, range: 26, lift: "back", body: "side" },
 ];
 
+// ---------------------------------------------------------------- the right move?
+
+// What the body looks like at one moment. Lengths are in hundredths of your own
+// back (shoulder to hip), so standing nearer or further changes nothing.
+type Look = {
+  lean: number; // back from upright, degrees
+  arm: number; // upper arms away from the body
+  elbow: number; // elbow bend
+  knee: number; // knee bend, both legs
+  oneKnee: number; // one knee bent more than the other
+  hand: number; // hands above (+) or below (-) the shoulders
+  ahead: number; // hands both to the same side of the shoulders: reaching forward
+  apart: number; // hands to opposite sides: reaching out sideways
+  arms: number; // how many arms are up
+  feet: number; // feet apart
+  hips: number; // hips above the lowest foot
+  toes: number; // hips above the feet, on average: goes far down when the legs go up
+};
+export function look(p: Pose): Look {
+  const w = p.world;
+  const im = p.img;
+  const t = (size(p) || 1e-6) / 100;
+  const mean = (f: (i: 0 | 1) => number) => (f(0) + f(1)) / 2;
+  const k = (i: 0 | 1) => 180 - at(w, H[i], K[i], A[i]);
+  const up = (i: 0 | 1) => (im[S[i]].y - im[W[i]].y) / t;
+  const out = (i: 0 | 1) => ((im[W[i]].x - im[S[i]].x) * p.aspect) / t;
+  const hip = (im[23].y + im[24].y) / 2;
+  return {
+    lean: lean(p),
+    arm: mean((i) => at(w, H[i], S[i], E[i])),
+    elbow: mean((i) => 180 - at(w, S[i], E[i], W[i])),
+    knee: mean(k),
+    oneKnee: Math.abs(k(0) - k(1)),
+    hand: mean(up),
+    ahead: Math.abs(out(0) + out(1)) / 2,
+    apart: Math.abs(out(0) - out(1)) / 2,
+    arms: Number(up(0) > -55) + Number(up(1) > -55),
+    feet: Math.hypot((im[27].x - im[28].x) * p.aspect, im[27].y - im[28].y) / t,
+    hips: (Math.max(im[27].y, im[28].y) - hip) / t,
+    toes: ((im[27].y + im[28].y) / 2 - hip) / t,
+  };
+}
+const middle = (a: Look[]): Look => Object.fromEntries((Object.keys(a[0]) as (keyof Look)[]).map((k) => [k, median(a.map((x) => x[k]))])) as Look;
+
+// Is this rep the move you picked? Only told apart by which body part goes where,
+// with wide margins: it never says a rep was done well or badly.
+// top = the far end of the rep, low = where it started.
+type Check = (top: Look, low: Look) => boolean;
+const steady: Check = (a, b) => a.knee - b.knee < 40 && a.oneKnee < 50; // not a squat, not a knee lift
+const dropped: Check = (a, b) => a.hips < b.hips * 0.87;
+const curl: Check = (a, b) => steady(a, b) && a.elbow > 60 && a.arm < 65 && a.hand < 15;
+const squat: Check = (a, b) => dropped(a, b) && a.lean < 62 && a.oneKnee < 55;
+const pushUp: Check = (a) => a.lean > 45 && a.hand < 8 && a.hips < 85;
+const IS: Record<string, Check> = {
+  "lateral-raise": (a, b) => steady(a, b) && a.elbow < 80 && a.hand < 50 && (a.arms < 2 || a.apart > Math.max(40, a.ahead * 1.2)),
+  "front-raise": (a, b) => steady(a, b) && a.elbow < 80 && a.hand < 50 && (a.arms < 2 || a.ahead > a.apart || a.apart < 40), // facing the camera, the hands barely leave the shoulders
+  "seated-db-shoulder-press": (a, b) => steady(a, b) && a.hand > 35 && a.feet < b.feet + 30,
+  "dumbbell-curl": curl,
+  "db-hammer-curl": curl,
+  "dumbbell-row": (a, b) => a.lean > 28 && a.hand < 12 && a.hips > 60 && a.knee - b.knee < 40,
+  "bodyweight-squat": squat,
+  "goblet-squat": squat,
+  "reverse-lunge": (a, b) => dropped(a, b) && a.lean < 50 && a.feet > 55,
+  "push-up": pushUp,
+  "knee-push-up": pushUp,
+  "floor-press": (a) => a.hand > 5,
+  "glute-bridge": (a, b) => a.knee > 50 && b.lean > 62 && a.hips > b.hips + 12,
+  "sit-up": (a, b) => a.lean < 68 && b.lean > 60 && a.hips < 70,
+  "lying-leg-raise": (a, b) => a.lean > 60 && a.knee < 85 && a.toes < b.toes - 40,
+  "jumping-jacks": (a, b) => a.hand > 15 && a.knee - b.knee < 40 && a.feet > b.feet + 15,
+  "high-knees": (a, b) => a.lean < 40 && Math.max(a.oneKnee, b.oneKnee) > 25,
+  burpee: (a, b) => Math.max(a.lean, b.lean) > 55 && Math.min(a.lean, b.lean) < 35 && Math.max(a.hips, b.hips) > 90,
+};
+
 // Which saved injury limits rule a move out (lib/injury.ts words).
 const RULES: Record<string, Load> = { leg_work: "legs", jumping: "jump", running: "run", upper_body: "upper", heavy_lifting: "heavy" };
 export function restingUntil(m: CountMove, limits: { avoid: string[]; until: string | null }[]): { until: string | null } | null {
@@ -137,11 +211,12 @@ export function stillness(a: Pose, b: Pose): number {
 // ---------------------------------------------------------------- counting
 
 export type Rep = { range: number; ms: number }; // how far it went · how long the hard half took
-type Sample = { t: number; v: number };
+type Sample = { t: number; v: number; look: Look };
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
 export class RepCounter {
   reps: Rep[] = [];
+  skipped = 0; // moved like a rep, but it was another move
   lastMove = 0; // when the body last did anything rep-sized
   private up = false;
   private low = Infinity;
@@ -152,6 +227,7 @@ export class RepCounter {
   private doneAt = 0;
   private track: Sample[] = [];
   private fresh = true;
+  private before: Look | null = null;
   private peak: number | null = null; // top of the last rep, when its start said little about its size
   // start: where you stood when the set began. Walking to the phone or away never counts.
   constructor(private move: CountMove, private start: Pose | null = null) {}
@@ -184,7 +260,10 @@ export class RepCounter {
     const k = this.smooth == null || dt > 500 ? 1 : 1 - Math.exp(-dt / 45);
     const v = (this.smooth = (this.smooth ?? mid) + (mid - (this.smooth ?? mid)) * k);
     this.lastT = t;
-    this.track.push({ t, v });
+    // The smoothing above runs one picture behind, so the look does too.
+    const now = look(p);
+    this.track.push({ t, v, look: this.before ?? now });
+    this.before = now;
     if (this.track.length > 600) this.track.splice(0, 200);
 
     // Floor press and push-ups can start at the bottom: that first press is a rep too.
@@ -218,6 +297,15 @@ export class RepCounter {
     const extra = range > this.usual * 1.4;
     if (this.high - v < (extra ? this.usual * 0.6 : range * 0.7)) return false;
     if (extra) range = this.usual;
+    if (!this.right()) {
+      this.skipped++;
+      this.lastMove = t;
+      this.up = false;
+      this.low = v;
+      this.high = -Infinity;
+      this.track = this.track.slice(-3);
+      return false;
+    }
     if (this.move.endLying && l < 40) {
       this.reset();
       return false;
@@ -239,12 +327,24 @@ export class RepCounter {
     return true;
   }
 
+  // The rep just made, seen at its far end and at its start.
+  private right(): boolean {
+    const is = IS[this.move.key];
+    if (!is) return true;
+    const range = this.high - this.low;
+    const top = this.track.filter((s) => s.v > this.high - range * 0.2);
+    const low = this.track.filter((s) => s.v < this.low + range * 0.3);
+    if (!top.length || !low.length) return true; // too few pictures to say
+    return is(middle(top.map((s) => s.look)), middle(low.map((s) => s.look)));
+  }
+
   private reset() {
     this.up = false;
     this.low = Infinity;
     this.high = -Infinity;
     this.smooth = null;
     this.raw = [];
+    this.before = null;
     this.track = [];
   }
 

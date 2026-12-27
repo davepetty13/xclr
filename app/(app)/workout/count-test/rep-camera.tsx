@@ -8,7 +8,8 @@ import { LINES, RepCounter, fit, stillness, type CountMove, type Fit, type Pose,
 // The camera screen. Pictures are read on the phone and dropped straight away:
 // nothing is recorded, uploaded or saved.
 
-export type CameraSet = { reps: Rep[]; fps: number; slow: boolean };
+// skipped = rep-sized moves that weren't the move picked.
+export type CameraSet = { reps: Rep[]; skipped: number; fps: number; slow: boolean };
 type Stage = "opening" | "find" | "still" | "count" | "go" | "error";
 const WASM = "/pose/wasm-0.10.35";
 const MODEL = "/pose/pose-lite-1.task";
@@ -40,6 +41,7 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
   const [line, setLine] = useState("Opening the camera");
   const [three, setThree] = useState(3);
   const [count, setCount] = useState(0);
+  const [skipped, setSkipped] = useState(0);
   const [error, setError] = useState("");
   const finishRef = useRef<() => void>(() => {});
   const onDoneRef = useRef(onDone);
@@ -74,7 +76,7 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
       if (done || dead) return;
       done = true;
       const secs = (lastRead - goAt) / 1000;
-      const out = { reps: counter?.reps ?? [], fps: goAt && secs > 0.5 ? Math.round(frames / secs) : 0, slow };
+      const out = { reps: counter?.reps ?? [], skipped: counter?.skipped ?? 0, fps: goAt && secs > 0.5 ? Math.round(frames / secs) : 0, slow };
       if (aloudRef.current) say("Done");
       stop();
       onDoneRef.current(out);
@@ -200,7 +202,13 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
           frames++;
           if (p) {
             goneFrom = 0;
-            if (counter?.push(p, now)) {
+            const missed = counter?.skipped ?? 0;
+            const counted = counter?.push(p, now);
+            if (counter && counter.skipped > missed) {
+              setSkipped(counter.skipped);
+              if (aloudRef.current) say("Not counted");
+            }
+            if (counter && counted) {
               const n = counter.reps.length;
               setCount(n);
               if (aloudRef.current) say(String(n));
@@ -329,7 +337,7 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
           {move.name}
         </h2>
         <p role="status" className="sr-only">
-          {stage === "error" ? error : stage === "go" ? (count ? String(count) : "Go") : stage === "count" ? `Starting in ${three}` : line}
+          {stage === "error" ? error : stage === "go" ? (skipped ? `${count}. ${skipped} skipped, not a ${move.name.toLowerCase()}` : count ? String(count) : "Go") : stage === "count" ? `Starting in ${three}` : line}
         </p>
         {stage === "go" || stage === "count" ? (
           <p aria-hidden="true" className="tnum font-display text-[clamp(96px,22vh,190px)] font-bold leading-[0.9] tracking-[-0.04em] landscape:text-[clamp(96px,44vh,200px)]">
@@ -340,6 +348,11 @@ export function RepCamera({ move, aloud, onAloud, onDone, onClose }: { move: Cou
             {stage === "error" ? error : line}
           </p>
         )}
+        {stage === "go" && skipped ? (
+          <p aria-hidden="true" className="text-sm text-night-text">
+            {skipped} skipped: didn&apos;t look like this move
+          </p>
+        ) : null}
         {stage === "go" ? (
           <button type="button" onClick={() => finishRef.current()} className="btn-camera w-full">
             Finish set

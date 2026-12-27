@@ -8,7 +8,7 @@ import { COUNT_MOVES, compare, type CountMove } from "@/lib/rep-count";
 import { MOVES_3D } from "@/lib/motion3d/moves";
 import { RepCamera, type CameraSet } from "./rep-camera";
 
-type Result = { move: string; camera: number; real: number; fps: number; slow: boolean; at: string };
+type Result = { move: string; camera: number; real: number; fps: number; slow: boolean; at: string; skipped?: number };
 const KEY = "xclr-rep-test-v1";
 const GROUPS = ["Arms and shoulders", "Legs", "Floor", "Cardio"] as const;
 
@@ -56,12 +56,12 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
   };
   const save = () => {
     if (!move || !set) return;
-    keep([{ move: move.name, camera: set.reps.length, real, fps: set.fps, slow: set.slow, at: new Date().toISOString() }, ...results].slice(0, 60));
+    keep([{ move: move.name, camera: set.reps.length, real, skipped: set.skipped, fps: set.fps, slow: set.slow, at: new Date().toISOString() }, ...results].slice(0, 60));
     setSet(null);
     setMove(null);
   };
   const copy = async () => {
-    const text = ["Xclr rep counter test", ...results.map((r) => `${r.move}: camera ${r.camera}, real ${r.real} (${r.fps} pictures a second${r.slow ? ", slow mode" : ""})`)].join("\n");
+    const text = ["Xclr rep counter test", ...results.map((r) => `${r.move}: camera ${r.camera}, real ${r.real}${r.skipped ? `, skipped ${r.skipped}` : ""} (${r.fps} pictures a second${r.slow ? ", slow mode" : ""})`)].join("\n");
     try {
       await navigator.clipboard.writeText(text);
       setCopied("Copied. Paste it to Claude.");
@@ -79,6 +79,7 @@ export function RepTest({ resting }: { resting: Record<string, string> }) {
         <div className="text-center">
           <p className="text-sm text-muted">{move.name}: the camera counted</p>
           <p className="tnum font-display text-hero font-bold tracking-[-0.02em] text-ink">{n}</p>
+          {set.skipped ? <p className="text-sm text-muted">{set.skipped} skipped, because {set.skipped === 1 ? "it" : "they"} didn&apos;t look like this move.</p> : null}
         </div>
         {n > 1 ? (
           <div>
