@@ -25,13 +25,19 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     body: <>Send Dave the Gmail you’ll sign in with. He adds you to the list.</>,
   },
   {
-    title: "Open Xclr in Safari",
+    title: "Open Xclr in Safari or Chrome",
     body: (
       <>
-        Go to <b>xclr.vercel.app</b> and tap <b>Continue with Google</b>.
+        Go to <b>xclr.vercel.app</b> and tap <b>Continue with Google</b>. Not inside Facebook or Messenger: Google
+        doesn’t allow sign-in there.
       </>
     ),
-    extra: <Chip>Use Safari on iPhone</Chip>,
+    extra: (
+      <div className="flex flex-wrap gap-1.5">
+        <Chip>iPhone: Safari</Chip>
+        <Chip>Android: Chrome</Chip>
+      </div>
+    ),
   },
   {
     title: "Add it to your Home Screen",
@@ -77,7 +83,7 @@ const CAN_DO: { title: string; body: ReactNode }[] = [
   { title: "No gym today?", body: <><b>Train → Train at home</b> swaps in home versions, just for that day.</> },
   { title: "Injured?", body: <>Turn on health notes (your photo or initial → <b>Health and injuries</b>), then tell <b>Coach</b>. It asks before saving, then plans around it.</> },
   { title: "Travelling, or hate an exercise?", body: <>Add it in <b>Train → Coach notebook</b>. Your coach reads it before every plan.</> },
-  { title: "Share it", body: <>Finish a workout, then put your sets on your own photo.</> },
+  { title: "Share it", body: <>Finish a workout, then tap <b>Share workout</b> in <b>Train</b>. Older ones are in <b>Train → History</b>.</> },
   { title: "Mondays", body: <>Check your weekly review. Nothing changes until you approve.</> },
 ];
 

@@ -1,9 +1,10 @@
-import { addDays, dateRange, prettyDate, todayLocal } from "@/lib/time";
+import { addDays, dateRange, localDate, prettyDate, todayLocal } from "@/lib/time";
 import { createClient } from "@/lib/supabase/server";
 import { getDayPlan, getWeekStatus } from "@/lib/programs";
 import { getUserTz } from "@/lib/goal-change";
 import { LogSession, type LogExercise } from "@/components/app/log-session";
 import { homeDefaultsFromEquipment, homeSwapFor, normalizeEquipment } from "@/lib/home-swaps";
+import { ShareSessionButton } from "@/components/app/share-session-button";
 import { SkipDay } from "./skip-day";
 import { DayPicker } from "./day-picker";
 import { UnsavedDrafts } from "./unsaved-drafts";
@@ -67,7 +68,7 @@ export default async function WorkoutTodayPage({
   // This week's list for the day ("This week only" edits win over the plan),
   // plus At home today + home equipment.
   const today = todayLocal(tz);
-  const [dayPlan, { data: homeRow }, { data: profileRow }, planState, nb, { data: restRow }] = await Promise.all([
+  const [dayPlan, { data: homeRow }, { data: profileRow }, planState, nb, { data: restRow }, { data: weekSessions }] = await Promise.all([
     getDayPlan(supabase, user.id, status.program.id, day.id, status.weekStartedOn),
     supabase
       .from("at_home_days")
@@ -80,7 +81,22 @@ export default async function WorkoutTodayPage({
     loadNotebook(supabase, user.id, today),
     // Own query: before migration 017 it just comes back empty (defaults).
     supabase.from("profiles").select("rest_auto, rest_seconds").eq("id", user.id).maybeSingle(),
+    supabase
+      .from("workout_sessions")
+      .select("id, performed_at, program_day_id")
+      .eq("user_id", user.id)
+      .not("program_day_id", "is", null)
+      .gte("performed_at", status.weekStartISO)
+      .order("performed_at", { ascending: false }),
   ]);
+  // Sharing a finished workout: on its own day, and (since Train then opens on
+  // the next day) as a line above that day while it is still today.
+  const daySession = (weekSessions ?? []).find((s) => s.program_day_id === day.id);
+  const finishedToday = (weekSessions ?? []).flatMap((s) => {
+    const d = dayList.find((x) => x.id === s.program_day_id);
+    if (!d || d.id === day.id || localDate(tz, new Date(s.performed_at as string)) !== today) return [];
+    return [{ id: s.id as string, name: splitDayLabel(d.label, d.day_index).main }];
+  });
   const lastTimes = await loadLastTimes(supabase, user.id, dayPlan.items);
   // Coach notebook: "How does it feel?" when an injury's date came, or an
   // old note that sounds like an injury and isn't saved yet.
@@ -222,11 +238,24 @@ export default async function WorkoutTodayPage({
           }))}
         />
         {weekNote ? <p className="text-sm text-muted">{weekNote}</p> : null}
+        {finishedToday.map((s) => (
+          <div key={s.id} className="flex flex-wrap items-center justify-between gap-x-3 border-y border-hairline py-1">
+            <p className="min-w-0 text-sm text-ink">
+              Finished today: <b>{s.name}</b>
+            </p>
+            <ShareSessionButton sessionId={s.id} name={s.name} />
+          </div>
+        ))}
         {dayPlan.weekEdit || atHome || day.done ? (
-          <div className="-mb-2 flex flex-wrap gap-1.5">
+          <div className="-mb-2 flex flex-wrap items-center gap-1.5">
             {day.done ? <span className="mark mark-green">Done this week</span> : null}
             {dayPlan.weekEdit ? <span className="mark mark-amber">Changed this week</span> : null}
             {atHome && !isRest ? <span className="mark mark-green">At home today</span> : null}
+            {daySession ? (
+              <span className="ml-auto flex flex-wrap justify-end">
+                <ShareSessionButton key={daySession.id as string} sessionId={daySession.id as string} name={title.main} />
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>

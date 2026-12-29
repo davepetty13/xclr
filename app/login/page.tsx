@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { OpenInBrowser } from "@/components/auth/open-in-browser";
+import { inAppBrowser, type InApp } from "@/lib/in-app-browser";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const [busy, setBusy] = useState(false);
+  const [inApp, setInApp] = useState<InApp | null>(null);
+  useEffect(() => setInApp(inAppBrowser(navigator.userAgent)), []);
 
   const signInWithGoogle = async () => {
     setBusy(true);
@@ -19,6 +23,7 @@ export default function LoginPage() {
     if (error) setBusy(false);
   };
 
+  if (inApp) return <OpenInBrowser where={inApp} />;
   return (
     <main className="flex min-h-[calc(100dvh-env(safe-area-inset-top))] items-center justify-center px-[22px]">
       <div className="w-full max-w-sm">

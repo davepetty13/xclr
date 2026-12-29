@@ -154,6 +154,7 @@ export type DrawOptions = {
   gainUnit: GainUnit;
   compareTo: CompareTo;
   view?: PhotoView; // where the photo sits (drag + size)
+  title?: string; // your own name on the card (every kind); empty = the real one
   clean?: { layout: CleanLayout; pos: CleanPos; title: string; gym: string | null; numbers: boolean } | null;
 };
 
@@ -956,11 +957,15 @@ function weekFull(p: Pen, d: WeekCardData, o: DrawOptions) {
   kickerRow(p, "03 / WEEK", d.rangeLabel);
   let y = PAD_TOP + 13 + 30;
   const hs: TextStyle = { size: 64, weight: 800, face: "display", color: p.t.text, track: -0.05 };
-  const lines = [`WEEK ${d.week}`, `${d.done} / ${d.planned}`];
-  const size = fitSize(p, lines, hs, 64, 40, CONTENT_W);
-  text(p, lines[0], PAD_X, bl(y, size, 0.88), { ...hs, size });
-  y += size * 0.88;
-  text(p, lines[1], PAD_X, bl(y, size, 0.88), { ...hs, size, color: p.t.good });
+  const score = `${d.done} / ${d.planned}`;
+  const own = o.title ? fitHeadline(p, o.title.toUpperCase(), hs, { max: 64, min: 30, maxW: CONTENT_W, maxLines: 2, maxH: 2 * 64 * 0.88, lh: 0.88, fixed: [score] }) : null;
+  const top = own ? own.lines : [`WEEK ${d.week}`];
+  const size = own ? own.size : fitSize(p, [...top, score], hs, 64, 40, CONTENT_W);
+  for (const l of top) {
+    text(p, l, PAD_X, bl(y, size, 0.88), { ...hs, size });
+    y += size * 0.88;
+  }
+  text(p, score, PAD_X, bl(y, size, 0.88), { ...hs, size, color: p.t.good });
   y += size * 0.88;
   y += 10;
   text(p, d.summary, PAD_X, y + 12.5, { size: 13, weight: 500, color: p.t.sub });
@@ -1223,7 +1228,7 @@ function weekPhoto(p: Pen, d: WeekCardData, o: DrawOptions) {
   photoLayout(
     p,
     {
-      kicker: `WEEK ${d.week} · ${d.rangeLabel}`,
+      kicker: `${o.title ? o.title.toUpperCase() : `WEEK ${d.week}`} · ${d.rangeLabel}`,
       big: `${d.done}/${d.planned}`,
       bigUnit: "DONE",
       bigSize: 84,
@@ -1310,16 +1315,20 @@ export function drawCard(ctx: Ctx, kind: CardKind, bundle: ShareBundle, o: DrawO
     });
     drawn = true;
   } else if (kind === "session" && bundle.session) {
-    if (o.background === "photo") sessionPhoto(p, bundle.session, o);
-    else sessionFull(p, bundle.session, o);
+    const s = bundle.session;
+    const own = o.title?.toUpperCase();
+    const d = !own ? s : s.titleBottom ? { ...s, titleBottom: own } : { ...s, titleTop: own };
+    if (o.background === "photo") sessionPhoto(p, d, o);
+    else sessionFull(p, d, o);
     drawn = true;
   } else if (kind === "week" && bundle.week) {
     if (o.background === "photo") weekPhoto(p, bundle.week, o);
     else weekFull(p, bundle.week, o);
     drawn = true;
   } else if (kind === "pr" && bundle.pr) {
-    if (o.background === "photo") prPhoto(p, bundle.pr, o);
-    else prFull(p, bundle.pr);
+    const d = o.title ? { ...bundle.pr, exercise: o.title } : bundle.pr;
+    if (o.background === "photo") prPhoto(p, d, o);
+    else prFull(p, d);
     drawn = true;
   }
   ctx.restore();

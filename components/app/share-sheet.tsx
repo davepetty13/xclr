@@ -34,6 +34,12 @@ const HEADING: Record<CardKind, string> = {
   week: "Share your week",
   pr: "Share your PR",
 };
+const NAME_LABEL: Record<CardKind, string> = {
+  session: "Workout name on the card",
+  day: "Day name on the card",
+  week: "Week name on the card",
+  pr: "Exercise name on the card",
+};
 const SHARE_TITLE: Record<CardKind, string> = {
   session: "My Xclr workout",
   day: "My day on Xclr",
@@ -304,6 +310,7 @@ export function ShareSheet({
       gainUnit: prefs.gainUnit,
       compareTo: prefs.compareTo,
       view,
+      title: title.trim(),
       clean:
         cleanKind && layout !== "stats"
           ? {
@@ -411,6 +418,8 @@ export function ShareSheet({
   const hasLifts = onSession && session.lifts.length > 0;
   const canCompare = hasLifts && (session.compare.last != null || session.compare.week1 != null);
   const showGains = canCompare && prefs.show !== "every";
+  const realName =
+    tab === "day" ? bundle.day?.name : tab === "week" ? `Week ${bundle.week?.week}` : tab === "pr" ? bundle.pr?.exercise : session?.name;
   const noteToggle = onSession && !!session.note;
   const weightToggle = tab === "week" && !!bundle.week?.bodyWeight;
 
@@ -550,23 +559,24 @@ export function ShareSheet({
             onPick={(v) => updatePrefs({ layout: v })}
           />
         ) : null}
+        <label className={labelClass}>
+          {NAME_LABEL[tab]}
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => {
+              const v = e.target.value;
+              setTitles((t) => ({ ...t, [tab]: v }));
+            }}
+            maxLength={40}
+            placeholder={realName}
+            autoComplete="off"
+            className="field w-full text-base font-medium"
+          />
+        </label>
         {clean ? (
           <>
             <Choice label="Where the words go" options={PLACES} value={prefs.pos} onPick={(v) => updatePrefs({ pos: v })} />
-            <label className={labelClass}>
-              Title
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setTitles((t) => ({ ...t, [tab]: v }));
-                }}
-                maxLength={40}
-                placeholder={tab === "day" ? bundle.day?.name : session?.name}
-                className="field w-full text-base font-medium"
-              />
-            </label>
               <div className="flex flex-col">
                 <SwitchRow label="Show my gym" hint="Off by default. You type it, we never use your location." on={prefs.showGym} set={(v) => updatePrefs({ showGym: v })} />
                 {prefs.showGym ? (
