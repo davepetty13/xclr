@@ -6,7 +6,7 @@ import { XclrMark } from "@/components/auth/xclr-mark";
 // link with an invite. Link previews use the root opengraph-image poster.
 export const metadata: Metadata = {
   title: "Get started · Xclr",
-  description: "Set up Xclr in 5 minutes — sign in, add to Home Screen, reminders and Watch sync.",
+  description: "Set up Xclr in 5 minutes: sign in, add to Home Screen, reminders, and everything it can do.",
 };
 
 export const dynamic = "force-static";
@@ -38,7 +38,7 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     body: (
       <>
         Tap <b>Share</b> (the square with the arrow) → <b>Add to Home Screen</b> → <b>Add</b>. Open Xclr from that
-        icon from now on — reminders only work this way.
+        icon from now on. Reminders only work this way.
       </>
     ),
     extra: (
@@ -53,8 +53,8 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     title: "Answer a few questions",
     body: (
       <>
-        About 3 minutes: your goals, body, sports, schedule and equipment. Your coach builds your first program — it
-        takes about a minute.
+        About 3 minutes: your goals, body, sports, schedule and equipment. Your coach then builds your first
+        program, which takes about a minute.
       </>
     ),
   },
@@ -62,20 +62,23 @@ const STEPS: { title: string; body: ReactNode; extra?: ReactNode }[] = [
     title: "Turn on reminders",
     body: (
       <>
-        <b>Your initial (top right) → Notifications</b> → switch on <b>Allow on this phone</b> → <b>Allow</b>.
+        <b>Your photo or initial (top right) → Notifications</b> → switch on <b>Allow on this phone</b> → <b>Allow</b>.
       </>
     ),
   },
-  {
-    title: "Connect your Watch (optional)",
-    body: (
-      <>
-        <b>Your initial (top right) → Watch and phone sync</b> → <b>Copy my key</b> → <b>Add the shortcut</b>, paste the key,
-        run it once and tap <b>Allow</b>. Then add 3 automations.
-      </>
-    ),
-    extra: <Chip>Garmin? Turn on Apple Health in Garmin Connect first</Chip>,
-  },
+];
+
+const CAN_DO: { title: string; body: ReactNode }[] = [
+  { title: "Log food", body: <>Type it in <b>Coach</b>, like “adobo and 1 cup rice”, or snap a photo.</> },
+  { title: "Scan a barcode", body: <><b>Food → Scan</b>, for packed food. If a product isn’t found, type it instead.</> },
+  { title: "Save a recipe", body: <><b>Food → New recipe</b>. List what went in once, then log any portion by weight.</> },
+  { title: "Train", body: <>Tap <b>Start workout</b> and log your sets. The rest timer starts by itself.</> },
+  { title: "Stuck on a move?", body: <><b>Follow along</b>, <b>Show move</b> or <b>Video</b>.</> },
+  { title: "No gym today?", body: <><b>Train → Train at home</b> swaps in home versions, just for that day.</> },
+  { title: "Injured?", body: <>Turn on health notes (your photo or initial → <b>Health and injuries</b>), then tell <b>Coach</b>. It asks before saving, then plans around it.</> },
+  { title: "Travelling, or hate an exercise?", body: <>Add it in <b>Train → Coach notebook</b>. Your coach reads it before every plan.</> },
+  { title: "Share it", body: <>Finish a workout, then put your sets on your own photo.</> },
+  { title: "Mondays", body: <>Check your weekly review. Nothing changes until you approve.</> },
 ];
 
 export default function GuidePage() {
@@ -98,7 +101,7 @@ export default function GuidePage() {
             <span className="text-[var(--orb-mid)]">in 5 minutes.</span>
           </h1>
           <p className="text-sm text-night-muted">
-            Everything you need, step by step. Xclr is invite-only — ask Dave first.
+            Everything you need, step by step. Xclr is invite-only, so ask Dave first.
           </p>
         </div>
       </header>
@@ -118,31 +121,36 @@ export default function GuidePage() {
                   <span className="sr-only">Step {i + 1}: </span>
                   {s.title}
                 </h2>
-                <p className="text-sm leading-normal text-muted">{s.body}</p>
+                <p className="text-sm leading-normal text-muted [&_b]:text-ink">{s.body}</p>
                 {s.extra}
               </div>
             </li>
           ))}
         </ol>
 
-        <section aria-labelledby="every-day-h" className="mt-1.5 flex flex-col gap-2 rounded-tile bg-segment p-4 text-ink">
-          <h2 id="every-day-h" className="font-display text-lg font-bold">
-            Every day
+        <section aria-labelledby="can-do-h" className="mt-1.5">
+          <h2 id="can-do-h" className="pb-2 font-display text-xl font-bold tracking-[-0.02em] text-ink">
+            What you can do
           </h2>
-          <ul className="text-sm leading-[1.6] text-ink">
-            <li>
-              • <b>Food:</b> type it in Coach — “adobo and 1 cup rice”
-            </li>
-            <li>
-              • <b>Train:</b> open today’s session, log your sets
-            </li>
-            <li>
-              • <b>Stuck on a move?</b> Show move or Video
-            </li>
-            <li>
-              • <b>Sundays:</b> check your weekly review
-            </li>
+          <ul>
+            {CAN_DO.map((x) => (
+              <li key={x.title} className="border-t border-hairline py-3.5">
+                <h3 className="text-base font-bold text-ink">{x.title}</h3>
+                <p className="mt-0.5 text-sm leading-normal text-muted [&_b]:text-ink">{x.body}</p>
+              </li>
+            ))}
           </ul>
+        </section>
+
+        <section aria-labelledby="later-h" className="flex flex-col gap-1.5 rounded-tile bg-segment p-4">
+          <h2 id="later-h" className="font-display text-lg font-bold text-ink">
+            Later, if you want: your Watch
+          </h2>
+          <p className="text-sm leading-normal text-muted [&_b]:text-ink">
+            Skip this on day one. It brings in steps, sleep and calories burned, but takes a few steps to set up. When
+            you’re ready: <b>your photo or initial (top right) → Watch and phone sync</b>. Garmin? Turn on Apple Health
+            in Garmin Connect first.
+          </p>
         </section>
 
         <p className="mt-1.5 text-center text-xs text-muted">Questions? Message Dave. Xclr isn’t a medical service.</p>

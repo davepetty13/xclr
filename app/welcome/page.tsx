@@ -20,11 +20,11 @@ const POINTS: { title: string; body: string }[] = [
   },
   {
     title: "Photos",
-    body: "are deleted after 48 hours. Health details stay off unless you turn them on.",
+    body: "the coach reads are deleted within 3 days. Only a profile photo you upload is kept, until you remove it. Health details stay off unless you turn them on.",
   },
   {
     title: "Leave any time",
-    body: "You (your initial, top right) → Delete my data removes everything.",
+    body: "Your photo or initial (top right) → Delete my data removes everything.",
   },
 ];
 

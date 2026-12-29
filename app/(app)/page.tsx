@@ -10,6 +10,7 @@ import { QuickLog, type QuickLogItem } from "@/components/app/quick-log";
 import { MEALS } from "@/lib/parse-schema";
 import { getCurrentUser } from "@/lib/session";
 import { TopActionsView } from "@/components/app/top-actions";
+import { loadAvatar } from "@/lib/avatar";
 import { Chevron, Orb, Ring } from "@/components/app/ui";
 import { shortDayWord, splitDayLabel } from "@/lib/day-name";
 import { loadInbox } from "@/lib/inbox";
@@ -155,6 +156,7 @@ export default async function TodayPage() {
           : planState?.failed
             ? "manual"
             : null;
+  const avatar = await loadAvatar();
   const [exerciseCount, atHomeToday, { data: sleepRows }, notebook, { data: trainedRows }, weekLabel] = await Promise.all([
     next && status
       ? getDayPlan(supabase, user.id, status.program.id, next.id, status.weekStartedOn).then((p) => p.items.length)
@@ -311,7 +313,7 @@ export default async function TodayPage() {
             {greeting}, {firstName}
           </h1>
         </div>
-        <TopActionsView items={inbox} name={(profile?.display_name as string | null) ?? ""} />
+        <TopActionsView items={inbox} name={(profile?.display_name as string | null) ?? ""} photo={avatar.src} />
       </header>
 
       {tz.mode !== "midnight" ? (

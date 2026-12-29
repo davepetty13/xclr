@@ -30,6 +30,7 @@ const OPTIONAL_TABLES = [
   "notification_prefs",
   "notifications",
   "recipes",
+  "profile_photos",
 ] as const;
 
 // GET /profile/export — the signed-in user's own rows as a JSON download.

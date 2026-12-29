@@ -33,7 +33,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement>, active = true) {
       const last = list[list.length - 1];
       const at = document.activeElement as HTMLElement | null;
       const inside = !!at && root.contains(at);
-      if (e.shiftKey && (!inside || at === first)) {
+      if (e.shiftKey && (!inside || at === root || at === first)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && (!inside || at === last)) {

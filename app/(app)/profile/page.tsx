@@ -14,6 +14,8 @@ import { StatRow, SubPage } from "@/components/app/sub-page";
 import { LookSwitch } from "@/components/app/look-switch";
 import { DeleteMyData } from "@/components/app/delete-my-data";
 import { TakeTourRow } from "@/components/app/tour-launchers";
+import { ProfilePhoto } from "@/components/app/profile-photo";
+import { loadAvatar } from "@/lib/avatar";
 
 // "You": the look, then everything from signup and the app's settings, each on
 // its own page. BMI is never shown here.
@@ -22,11 +24,11 @@ export default async function ProfilePage() {
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const [{ data: p }, { data: latest }, access, { data: prefs }] = await Promise.all([
+  const [{ data: p }, { data: latest }, access, { data: prefs }, avatar] = await Promise.all([
     supabase
       .from("profiles")
       .select(
-        "height_cm, weight_unit, timezone, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
+        "display_name, height_cm, weight_unit, timezone, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
       )
       .eq("id", user.id)
       .single(),
@@ -34,6 +36,7 @@ export default async function ProfilePage() {
     getCurrentAccess().catch(() => null),
     // Own query: before migration 017 it just comes back empty (defaults).
     supabase.from("profiles").select("theme, rest_auto, rest_seconds").eq("id", user.id).maybeSingle(),
+    loadAvatar(),
   ]);
   const owner = access?.role === "owner";
   // Delete: never for the owner (by id or row), and never when the access
@@ -72,6 +75,7 @@ export default async function ProfilePage() {
 
   return (
     <SubPage title="You" back="/" backLabel="Back">
+      <ProfilePhoto name={(p?.display_name as string | null) ?? ""} choice={avatar.choice} src={avatar.src} google={avatar.google} />
       <StatRow
         label="Body"
         items={[
