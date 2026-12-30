@@ -34,9 +34,9 @@ const SWEET_DRINK =
 const SWEET_FOOD =
   /\b(cakes?|cheesecakes?|cupcakes?|dough?nuts?|ice ?cream|halo[- ]?halo|leche flan|brownies?|cookies?|cand(?:y|ies)|chocolates?|pastr(?:y|ies)|cinnamon rolls?|turon|banana ?cue|kamote ?cue|halaya|maja blanca|buko pandan|ensaymada|condensed milk|polvoron|taho)\b/i;
 const AIR_FRIED = /\bair[- ]?fr(?:y|ied|yer)\b/i;
-const NOT_FRIED = /\bstir[- ]?fried\b|\b(fresh|sariwang?) lumpia\w*|\blumpia(?:ng)? (sariwa|fresh)\b|\bfried (rice|eggs?)\b|\b(no|not|without)\s+(deep[- ]?)?(fried|fries)\b/gi;
+const NOT_FRIED = /\bstir[- ]?fried\b|\b(fresh|sariwang?) lumpia\w*|\blumpia(?:ng)? (sariwa|fresh|ubod|hubad)\b|\bfried (rice|eggs?)\b|\b(no|not|without)\s+(deep[- ]?)?(fried|fries)\b/gi;
 const FRIED =
-  /\b(fried|crispy|kawali|chicharr?on|tempura|(?:ton)?katsu|fries|chicken ?joy|nuggets?|lumpia(?:ng)?|onion rings?|kwek[- ]?kwek)\b/i;
+  /\b(fried|crispy|kawali|chicharr?on|tempura|\w*katsu(?:don|\s?curry)?|karaage|kakiage|calamares|okoy|ukoy|tokneneng|prito(?:ng)?|tokwa.?t baboy|fish and chips|buffalo wings|fries|chicken ?joy|nuggets?|lumpia(?:ng)?|onion rings?|kwek[- ]?kwek)\b/i;
 
 export function sweetKind(f: LineFood): "drink" | "food" | null {
   if (NOT_SWEET.test(f.name)) return null;

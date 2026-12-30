@@ -3,7 +3,7 @@ import { ChatTab, type Msg, type QuickChip } from "@/components/app/chat-tab";
 import type { CoachPersona } from "@/lib/chat-prompts";
 import { readMeta } from "@/lib/chat-library";
 import { getUserTz } from "@/lib/goal-change";
-import { todayWindow } from "@/lib/time";
+import { addDays, dayEndInfo, prettyDate, todayWindow, wrapUp } from "@/lib/time";
 import { getCurrentUser } from "@/lib/session";
 import { getCoachUse } from "@/lib/ai-limit";
 
@@ -76,8 +76,17 @@ export default async function ChatPage() {
         : { role: "user" as const, text: r.content as string }
     );
 
+  const wrap = wrapUp(tz);
+  const info = dayEndInfo(tz);
+  const prev = addDays(win.date, -1);
+
   return (
     <ChatTab
+      wrap={wrap}
+      wrapDay={wrap ? prettyDate(wrap.date) : ""}
+      nextDay={wrap ? prettyDate(addDays(wrap.date, 1)) : ""}
+      undoDate={info.canUndo ? prev : null}
+      endedDay={info.canUndo && !(todayFoods ?? []).length ? prettyDate(prev) : null}
       userId={user.id}
       coachName={persona.coach_name || "Xclr"}
       firstName={(profile?.display_name ?? "").split(" ")[0] || "there"}

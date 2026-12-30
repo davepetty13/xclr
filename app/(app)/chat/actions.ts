@@ -1,5 +1,6 @@
 "use server";
 
+import { onlyAsking } from "@/lib/asking";
 import { RECIPE_FIELDS, gramsLabel, joinNumbers, matchRecipe, matchRecipes, portion, sameDish, toRecipe, type Recipe } from "@/lib/recipes";
 import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { createClient } from "@/lib/supabase/server";
@@ -589,7 +590,8 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
     // Longer messages go to the parser; my recipes in them keep my numbers.
     const batches = single || clean.includes("?") ? [] : matchRecipes(splitSegments(joinNumbers(clean)), recipes);
     // A saved dish with the same name wins when no weight was given.
-    const saved = matchLibraryMessage(clean, lib);
+    const asking = onlyAsking(clean);
+    const saved = asking ? null : matchLibraryMessage(clean, lib);
     const mine = saved ? (single?.kind === "log" ? single : null) : (single ?? batches.find((b) => b.kind === "ask") ?? null);
     if (mine?.kind === "ask") {
       const totals = await todayTotals(supabase, userId, win);
@@ -655,13 +657,16 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
       });
     const parseResult = await read();
     if (!parseResult.ok) return { ok: false, error: parseResult.error, limited: parseResult.limited };
-    parsed = normalizeParse(parseResult.data);
+    // A food that is only asked about was not eaten.
+    const keep = (p: ParsedInput): ParsedInput =>
+      asking ? { ...p, foods: [], weight_kg: null, sleep: null, workout: null, needs_clarification: null, is_question: true } : p;
+    parsed = keep(normalizeParse(parseResult.data));
     const wrong = misread(parsed, recent.foods.length > 0);
     if (wrong) {
       console.error(`[chat parse] misread: ${wrong}; reading again`);
       const again = await read(REREAD_NOTE[wrong]);
       // Still a question at worst: the checks below run on whichever read we keep.
-      if (again.ok) parsed = normalizeParse(again.data);
+      if (again.ok) parsed = keep(normalizeParse(again.data));
     }
     // Nothing recent to fix, but the food itself was read: that's a new log.
     if (parsed.correction && !recent.foods.length && parsed.foods.some(hasNumbers)) parsed = { ...parsed, correction: null };

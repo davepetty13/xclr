@@ -1,7 +1,8 @@
 "use client";
 
+import { DaySummaryCard } from "@/components/app/day-summary-card";
 import { AVOID_TEXT } from "@/lib/coach-notebook";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -132,8 +133,15 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
   const ids = card.items.map((f) => f.id).filter((x): x is string => !!x);
   const toSave = card.items.filter((f) => f.is_estimate && !f.library_id && f.id);
   // One button; with several foods you tick which to keep.
+  const [more, setMore] = useState(false);
   const [picking, setPicking] = useState(false);
   const [skip, setSkip] = useState<Record<string, boolean>>({});
+  const goneRef = useRef<HTMLParagraphElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
+  // The last card sits right above the message bar: bring the menu into view.
+  useEffect(() => {
+    if (more) moreRef.current?.scrollIntoView({ block: "center" });
+  }, [more]);
   const saveBtn = useRef<HTMLButtonElement>(null);
   const savedRef = useRef<HTMLParagraphElement>(null);
   const listRef = useRef<HTMLFieldSetElement>(null);
@@ -143,7 +151,8 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
   const savedText = kept.length ? (toSave.length > 1 ? `${kept.map((f) => f.name).join(", ")} saved to library` : "Saved to library") : "";
   const closePick = () => {
     setPicking(false);
-    // The button is gone once every food is saved.
+    setMore(false);
+    // Nothing left to save or undo → no ⋯ button.
     setTimeout(() => (saveBtn.current ?? savedRef.current)?.focus({ preventScroll: true }), 0);
   };
   const save = (list: string[]) =>
@@ -161,25 +170,14 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
 
   return (
     <section aria-label={meal ? `Logged ${meal}` : "Logged food"} className={CARD}>
-      <div className="flex items-center justify-between gap-2">
-        <span className={TITLE}>
-          {status === "undone" ? "Removed" : `Logged${meal ? ` · ${meal}` : ""}`}
-        </span>
-        <span
-          className={`mark ${card.via === "library" ? "mark-green" : estimate ? "mark-amber" : "mark-neutral"}`}
-        >
-          {card.via === "library" ? "Library · no AI" : estimate ? "Quick parse · estimate" : "Quick parse"}
-        </span>
-      </div>
+      <p ref={goneRef} tabIndex={-1} role="status" className={status === "undone" ? `${TITLE} outline-none` : "sr-only"}>
+        {status === "undone" ? "Removed" : ""}
+      </p>
       <div className={status === "undone" ? "opacity-50 line-through" : ""}>
         <FoodRows items={card.items} />
       </div>
       {status === "logged" ? (
         <>
-          <p className="tnum border-t border-hairline pt-1.5 text-xs text-muted">
-            Today <strong className="font-display text-ink">{fmtInt(card.kcal_today)}</strong> kcal ·{" "}
-            <strong className="font-display text-ink">{fmtInt(card.protein_today)}</strong> g protein
-          </p>
           {picking && left.length ? (
             <fieldset ref={listRef} className="flex flex-col border-t border-hairline pt-2">
               <legend className="sr-only">Foods to save to your library</legend>
@@ -211,33 +209,60 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
           <p ref={savedRef} tabIndex={-1} role="status" className={savedText ? "text-sm font-semibold text-green outline-none" : "sr-only"}>
             {savedText}
           </p>
-          <div className="mt-0.5 flex flex-wrap gap-2">
-            {left.length && !picking ? (
-              <button type="button" ref={saveBtn} disabled={busy} className={BTN_SECONDARY} onClick={() => {
-                  if (left.length === 1) return void save([left[0].id!]);
-                  setPicking(true);
-                  setTimeout(() => {
-                    listRef.current?.querySelector("input")?.focus({ preventScroll: true });
-                    listRef.current?.scrollIntoView({ block: "center" });
-                  }, 0);
-                }}>
-                Save to library
-              </button>
-            ) : null}
-            <Link href="/food" className={BTN_SECONDARY}>
-              Edit
-            </Link>
-            {ids.length ? (
-              <button
-                type="button"
-                disabled={busy}
-                className={BTN_SECONDARY}
-                onClick={() => run(() => undoFoodLogs(ids, cref), () => setStatus("undone"))}
-              >
-                Undo
-              </button>
-            ) : null}
+          <div className="-mb-2 flex items-center justify-between gap-2 border-t border-hairline pt-1">
+            <span className="text-xs text-muted">{card.via === "library" ? "From your library" : estimate ? "Estimate" : "Your numbers"}</span>
+            <div className="flex items-center">
+              <Link href="/food" className="btn-text min-w-[44px] justify-center text-sm">
+                Edit
+              </Link>
+              {left.length || ids.length ? (
+                <button
+                  type="button"
+                  ref={saveBtn}
+                  aria-expanded={more}
+                  aria-label="More for this log"
+                  onClick={() => setMore((m) => !m)}
+                  className="-mr-2 grid h-11 w-11 place-items-center rounded-control text-ink"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="1.9" />
+                    <circle cx="12" cy="12" r="1.9" />
+                    <circle cx="19" cy="12" r="1.9" />
+                  </svg>
+                </button>
+              ) : null}
+            </div>
           </div>
+          {more ? (
+            <div ref={moreRef} className="flex flex-wrap gap-2 pt-1">
+              {left.length && !picking ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={BTN_SECONDARY}
+                  onClick={() => {
+                    if (left.length === 1) return void save([left[0].id!]);
+                    setPicking(true);
+                    setMore(false);
+                    setTimeout(() => {
+                      listRef.current?.querySelector("input")?.focus({ preventScroll: true });
+                      listRef.current?.scrollIntoView({ block: "center" });
+                    }, 0);
+                  }}
+                >
+                  Save to library
+                </button>
+              ) : null}
+              {ids.length ? (
+                <button type="button" disabled={busy} className={BTN_SECONDARY} onClick={() => run(() => undoFoodLogs(ids, cref), () => {
+                  setStatus("undone");
+                  setTimeout(() => goneRef.current?.focus({ preventScroll: true }), 0);
+                })}>
+                  Undo this log
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </>
       ) : null}
       <CardError error={error} />
@@ -692,11 +717,13 @@ export function ChatCards({
   messageId,
   today,
   unit = "kg",
+  undoDate = null,
 }: {
   cards: ChatCard[];
   messageId: string | null;
   today: string;
   unit?: WeightUnit;
+  undoDate?: string | null; // a day that can still be reopened
 }) {
   if (!cards.length) return null;
   return (
@@ -718,6 +745,8 @@ export function ChatCards({
             return <GoalCardView key={card.key} card={card} cref={cref} unit={unit} />;
           case "health":
             return <HealthCardView key={card.key} card={card} cref={cref} today={today} />;
+          case "day":
+            return <DaySummaryCard key={card.key} card={card} cref={cref} undoDate={undoDate} />;
           case "health_consent":
             return (
               <div key={card.key} className={CARD}>

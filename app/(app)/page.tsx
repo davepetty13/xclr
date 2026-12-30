@@ -319,6 +319,7 @@ export default async function TodayPage() {
       {tz.mode !== "midnight" ? (
         <DayEndBar
           mode={tz.mode}
+          date={today}
           dayLabel={prettyDate(today)}
           nextLabel={prettyDate(addDays(today, 1))}
           stillPrevious={dayInfo.stillPrevious}

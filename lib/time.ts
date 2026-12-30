@@ -191,6 +191,22 @@ export function dayEndInfo(clock: DayClock, now: Date = new Date()) {
   };
 }
 
+// What the coach can wrap up right now (null = too early).
+//  end     — tap mode, from 6 PM: ends today and gives its summary
+//  summary — other modes from 6 PM: today so far; and in the first 5 hours of
+//            a new day: the day that just ended
+export type WrapUp = { action: "end" | "summary"; date: string };
+export function wrapUp(clock: DayClock, now: Date = new Date()): WrapUp | null {
+  const info = dayEndInfo(clock, now);
+  const t = now.getTime();
+  if (info.canEnd) return { action: "end", date: info.today };
+  if (clock.mode !== "tap" && t >= calendarStart(info.today, zoneOf(clock)).getTime() + TAP_EARLIEST_HOUR * 3_600_000)
+    return { action: "summary", date: info.today };
+  if (t - new Date(localDayStartISO(info.today, clock)).getTime() < 5 * 3_600_000)
+    return { action: "summary", date: addDays(info.today, -1) };
+  return null;
+}
+
 // "Dec 14–20", or "Dec 28 – Jan 3" across months.
 export function dateRange(fromISO: string, toISO: string): string {
   const f = new Date(`${fromISO}T12:00:00Z`);

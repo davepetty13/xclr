@@ -4,7 +4,7 @@ import type { DayCardData } from "@/lib/share-cards";
 import { splitDayLabel, withoutLeftOut } from "@/lib/day-name";
 import { loadWeekLabels, type WeekLabel } from "@/lib/day-labels";
 import { fmtSleep, toHealthDay } from "@/lib/health";
-import { localDayStartISO, todayLocal, type DayClock } from "@/lib/time";
+import { addDays, localDayStartISO, todayLocal, type DayClock } from "@/lib/time";
 
 // The "My day" share card, from the same numbers Today shows. A row with no
 // data is left off. Body weight and health notes are never part of it.
@@ -78,16 +78,17 @@ export function dayCard(d: {
 
 // For the sheet that opens after a workout (Today builds its own from what it
 // already loaded).
-export async function loadDayCard(supabase: Supa, userId: string, tz: DayClock): Promise<DayCardData | null> {
-  const today = todayLocal(tz);
+export async function loadDayCard(supabase: Supa, userId: string, tz: DayClock, date?: string): Promise<DayCardData | null> {
+  const today = date ?? todayLocal(tz);
   const from = localDayStartISO(today, tz);
+  const to = localDayStartISO(addDays(today, 1), tz);
   const [{ data: profile }, foods, health, sleep, trained, weekLabel] = await Promise.all([
     supabase
       .from("profiles")
       .select("daily_calorie_target, daily_protein_target, daily_step_target")
       .eq("id", userId)
       .maybeSingle(),
-    supabase.from("food_logs").select("kcal, protein_g").eq("user_id", userId).gte("logged_at", from),
+    supabase.from("food_logs").select("kcal, protein_g").eq("user_id", userId).gte("logged_at", from).lt("logged_at", to),
     supabase
       .from("health_daily")
       .select("local_date, steps, active_kcal, resting_hr, sleep_minutes, weight_kg, updated_at")
@@ -95,7 +96,7 @@ export async function loadDayCard(supabase: Supa, userId: string, tz: DayClock):
       .eq("local_date", today) // the card's own date, also at 1 AM
       .maybeSingle(),
     supabase.from("sleep_logs").select("duration_min").eq("user_id", userId).eq("slept_on", today).limit(1),
-    supabase.from("workout_sessions").select(TRAINED_SELECT).eq("user_id", userId).gte("performed_at", from),
+    supabase.from("workout_sessions").select(TRAINED_SELECT).eq("user_id", userId).gte("performed_at", from).lt("performed_at", to),
     loadWeekLabels(supabase, userId),
   ]);
   const ate = foods.data ?? [];

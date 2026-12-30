@@ -42,8 +42,13 @@ const SOURCE_LINE: Record<ScannedProduct["source"], string> = {
   manual: "Typed by you",
 };
 
-export function BarcodeScanner({ userId, meal: mealIn }: { userId: string; meal: string }) {
+export function BarcodeScanner({ userId, meal: mealIn, startOpen = false }: { userId: string; meal: string; startOpen?: boolean }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!startOpen) return;
+    setOpen(true);
+    window.history.replaceState(window.history.state, "", "/food"); // a reload shouldn't open the camera again
+  }, [startOpen]);
   const triggerRef = useRef<HTMLButtonElement>(null);
   return (
     <>

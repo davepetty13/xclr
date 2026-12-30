@@ -1,14 +1,16 @@
 "use client";
 
 import { Glow } from "@/components/app/aurora";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { logFromLibrary, sendChatMessage, type ChatMode, type ChatResult } from "@/app/(app)/chat/actions";
-import { radioKeys } from "@/components/app/a11y";
+import { logFromLibrary, sendChatMessage, type ChatResult } from "@/app/(app)/chat/actions";
+import { wrapUpDay } from "@/app/(app)/chat/day-actions";
+import { CoachPlus } from "@/components/app/coach-plus";
 import { Orb } from "@/components/app/ui";
 import { ChatCards, type WeightUnit } from "@/components/app/chat-cards";
 import type { ChatCard } from "@/lib/chat-library";
+import type { WrapUp } from "@/lib/time";
 
 export type Msg =
   | { role: "user"; text: string }
@@ -30,6 +32,11 @@ export function ChatTab({
   targets,
   unit = "kg",
   coachUse = null,
+  wrap,
+  wrapDay,
+  nextDay,
+  undoDate,
+  endedDay,
 }: {
   userId: string;
   coachName: string;
@@ -41,17 +48,30 @@ export function ChatTab({
   targets: { kcal: number; protein: number };
   unit?: WeightUnit;
   coachUse?: CoachUseNote | null;
+  wrap: WrapUp | null; // End my day / Day summary, when it is time for it
+  wrapDay: string;
+  nextDay: string;
+  undoDate: string | null;
+  endedDay: string | null; // "Wed, Dec 30", just ended and nothing logged since
 }) {
   const router = useRouter();
   const [messages, setMessages] = useState<Msg[]>(initialMessages);
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState<ChatMode>("log");
+  const [plus, setPlus] = useState(false);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const closePlus = useCallback(() => {
+    setPlus(false);
+    setTimeout(() => plusRef.current?.focus({ preventScroll: true }), 0);
+  }, []);
   const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState(""); // read out by screen readers
+  const sendRef = useRef<HTMLButtonElement>(null);
   const [totals, setTotals] = useState(initialTotals);
   const [error, setError] = useState<string | null>(null);
   // Set when the server says the limit is used up (or it already was on load).
   const [limitMsg, setLimitMsg] = useState<string | null>(coachUse?.limited ? coachUse.message : null);
   const endRef = useRef<HTMLDivElement>(null);
+  const lastRef = useRef<HTMLDivElement>(null); // the newest message, when it is a day summary
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Server totals win after a refresh (e.g. an Undo on a card).
@@ -117,6 +137,7 @@ export function ChatTab({
         ...m,
         { role: "coach", id: result.messageId, text: result.reply, cards: result.cards },
       ]);
+      setSaid(`${coachName}: ${result.reply}`);
       setTotals({ kcal: result.kcal_today, protein: result.protein_today });
       router.refresh();
       scrollDown();
@@ -132,12 +153,39 @@ export function ChatTab({
     const clean = text.trim();
     if (!clean || busy) return;
     setInput("");
-    void run(clean, () => sendChatMessage(clean, mode));
+    // Send turns back into the camera, so typing keeps the focus.
+    if (document.activeElement === sendRef.current) inputRef.current?.focus({ preventScroll: true });
+    void run(clean, () => sendChatMessage(clean, "log"));
   }
 
   function logChip(chip: QuickChip) {
     if (busy) return;
     void run(chip.serving ? `${chip.label} ${chip.serving}` : chip.label, () => logFromLibrary(chip.id, null));
+  }
+
+  async function wrapDayUp() {
+    if (busy || !wrap) return;
+    setError(null);
+    setBusy(true);
+    scrollDown();
+    try {
+      const r = await wrapUpDay(wrap);
+      if (r.ok) {
+        // A summary asked for again moves to the end instead of showing twice.
+        setMessages((m) => [...m.filter((x) => !(x.role === "coach" && r.id && x.id === r.id)), { role: "coach", id: r.id, text: r.text, cards: r.cards }]);
+        setSaid(`${coachName}: ${r.text} Your day summary is ready.`);
+        router.refresh();
+      } else {
+        setError(r.error);
+        if (r.ended || r.stale) router.refresh();
+      }
+    } catch (err) {
+      console.error("[chat] day summary failed", err);
+      setError("That didn't go through. Check your connection and try again.");
+    }
+    setBusy(false);
+    // Show a summary from its first line; a long one would hide it.
+    requestAnimationFrame(() => (lastRef.current ?? endRef.current)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   const kcalLeft = Math.round(targets.kcal - totals.kcal);
@@ -149,15 +197,19 @@ export function ChatTab({
       <header className="sticky top-0 z-10 mt-[calc(-1*env(safe-area-inset-top))] overflow-hidden bg-paper pt-[env(safe-area-inset-top)]">
         <Glow tone="green" className="!z-0 !h-full" />
         <div className="relative flex min-h-[72px] items-center justify-between gap-3 px-[22px] py-3">
-          <h1 className="flex min-w-0 items-center gap-3 font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+          <div className="flex min-w-0 items-center gap-3">
             <Orb size={34} />
-            <span className="min-w-0 break-words">{coachName}</span>
-          </h1>
-          <p className="tnum shrink-0 text-right text-xs text-ink">
-            {kcalLeft >= 0 ? `${kcalLeft.toLocaleString("en-US")} kcal left` : `${(-kcalLeft).toLocaleString("en-US")} kcal over`}
-            <br />
-            {proteinLeft > 0 ? `${proteinLeft} g protein to go` : "Protein done"}
-          </p>
+            <div className="min-w-0">
+              <h1 className="break-words font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink">{coachName}</h1>
+              <p className="tnum text-xs text-ink">
+                {endedDay
+                  ? `${endedDay} ended`
+                  : `${kcalLeft >= 0 ? `${kcalLeft.toLocaleString("en-US")} kcal left` : `${(-kcalLeft).toLocaleString("en-US")} kcal over`} · ${
+                      proteinLeft > 0 ? `${proteinLeft} g protein to go` : "protein done"
+                    }`}
+              </p>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -168,8 +220,7 @@ export function ChatTab({
             <div className="min-w-0">
               <p className="text-sm text-ink">Hey {firstName}, tell me what you ate, your weight, or how you slept, in plain words.</p>
               <p className="mt-1 text-sm text-muted">
-                e.g. &ldquo;weight 71.75, brunch: 1 cup adobo and 2 eggs&rdquo;. Logs save right away. Switch to Ask a question for anything
-                else.
+                e.g. &ldquo;weight 71.75, brunch: 1 cup adobo and 2 eggs&rdquo;. Logs save right away. You can ask me anything here too.
               </p>
             </div>
           </div>
@@ -183,26 +234,33 @@ export function ChatTab({
               </p>
             </div>
           ) : (
-            <div key={i} className="flex items-start gap-3">
+            <div
+              key={m.id ?? i}
+              ref={i === messages.length - 1 && m.cards[0]?.kind === "day" ? lastRef : undefined}
+              className="flex scroll-mt-[calc(84px+env(safe-area-inset-top))] items-start gap-3"
+            >
               <Orb />
               <div className="flex min-w-0 flex-1 flex-col gap-3">
                 {m.text ? (
-                  <p className="whitespace-pre-wrap pt-0.5 text-sm text-ink">
+                  <p className={`whitespace-pre-wrap text-ink ${m.cards[0]?.kind === "day" ? "font-display text-xl font-bold leading-snug tracking-[-0.02em]" : "pt-0.5 text-sm"}`}>
                     <span className="sr-only">{coachName}: </span>
                     {m.text}
                   </p>
                 ) : null}
-                <ChatCards cards={m.cards} messageId={m.id} today={today} unit={unit} />
+                <ChatCards cards={m.cards} messageId={m.id} today={today} unit={unit} undoDate={undoDate} />
               </div>
             </div>
           )
         )}
         {busy ? (
-          <div className="flex items-center gap-3" aria-live="polite">
+          <div className="flex items-center gap-3">
             <Orb />
             <p className="text-sm text-muted">{coachName} is on it…</p>
           </div>
         ) : null}
+        <p role="status" className="sr-only">
+          {busy ? `${coachName} is on it` : said}
+        </p>
         <div ref={endRef} />
 
         {limitMsg ? <CoachLimit message={limitMsg} pct={Math.max(100, coachUse?.pct ?? 100)} /> : null}
@@ -222,40 +280,6 @@ export function ChatTab({
 
       {/* Composer: solid bar pinned right above the bottom nav (nav is h-20 + safe area). */}
       <div className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-2 border-t border-hairline bg-paper px-4 pb-3 pt-3">
-        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none]">
-          {quickChips.map((chip) => (
-            <button
-              key={chip.id}
-              type="button"
-              disabled={busy}
-              onClick={() => logChip(chip)}
-              aria-label={`Log ${chip.label}${chip.serving ? `, ${chip.serving}` : ""}`}
-              className="btn-secondary !min-h-[44px] shrink-0 whitespace-nowrap !px-3.5 text-sm"
-            >
-              {chip.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              setMode("log");
-              setInput("weight ");
-              inputRef.current?.focus();
-            }}
-            className="btn-secondary !min-h-[44px] shrink-0 whitespace-nowrap !px-3.5 text-sm"
-          >
-            Weight
-          </button>
-        </div>
-
-        <div role="radiogroup" aria-label="Message type" className="seg" onKeyDown={radioKeys(["log", "ask"] as const, mode, setMode)}>
-          {(["log", "ask"] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} tabIndex={mode === m ? 0 : -1} onClick={() => setMode(m)}>
-              {m === "log" ? "Log something" : "Ask a question"}
-            </button>
-          ))}
-        </div>
-
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -263,34 +287,77 @@ export function ChatTab({
           }}
           className="flex items-center gap-2"
         >
-          <Link href="/photo" aria-label="Add a photo" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-control bg-segment text-ink">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-              <circle cx="12" cy="13" r="3.5" />
+          <button
+            ref={plusRef}
+            type="button"
+            aria-label="More ways to log"
+            aria-haspopup="dialog"
+            aria-disabled={busy}
+            onClick={() => {
+              if (!busy) setPlus(true);
+            }}
+            className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-control bg-segment text-ink aria-disabled:opacity-50"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
             </svg>
-          </Link>
-          <label className="field flex min-h-[52px] min-w-0 flex-1 items-center gap-1 !pl-4 !pr-1 focus-within:border-green">
+          </button>
+          <label className="field flex min-h-[52px] min-w-0 flex-1 items-center !px-3 focus-within:border-green">
             <span className="sr-only">Message</span>
             <input
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={mode === "log" ? "What did you eat?" : "Ask your coach"}
+              placeholder="Log food or ask me"
+              enterKeyHint="send"
               className="tnum min-h-[44px] min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-muted"
             />
+          </label>
+          {/* One spot: Send once there is text (or a reply on its way), else the camera. */}
+          {input.trim() || busy ? (
             <button
+              ref={sendRef}
               type="submit"
               aria-label="Send"
-              disabled={busy || !input.trim()}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-control bg-ink text-paper disabled:opacity-50"
+              aria-disabled={busy}
+              className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-control bg-ink text-paper aria-disabled:opacity-50"
             >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M12 19V5M6 11l6-6 6 6" />
               </svg>
             </button>
-          </label>
+          ) : (
+            <Link href="/photo" aria-label="Add a photo" className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-control bg-segment text-ink">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
+            </Link>
+          )}
         </form>
       </div>
+      {plus ? (
+        <CoachPlus
+          foods={quickChips}
+          wrap={wrap}
+          wrapDay={wrapDay}
+          nextDay={nextDay}
+          onClose={closePlus}
+          onWeight={() => {
+            setPlus(false);
+            setInput((x) => (/\bweight\s*$/i.test(x) ? x : x.trim() ? `${x.trim()}, weight ` : "weight "));
+            setTimeout(() => inputRef.current?.focus(), 0);
+          }}
+          onFood={(f) => {
+            closePlus();
+            logChip(f);
+          }}
+          onWrap={() => {
+            closePlus();
+            void wrapDayUp();
+          }}
+        />
+      ) : null}
     </main>
   );
 }

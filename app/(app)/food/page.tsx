@@ -5,7 +5,7 @@ import { TopActions } from "@/components/app/top-actions";
 import { mealForLocalTime, todayWindow } from "@/lib/time";
 import { getCurrentUser } from "@/lib/session";
 
-export default async function FoodPage({ searchParams }: { searchParams: { logged?: string } }) {
+export default async function FoodPage({ searchParams }: { searchParams: { logged?: string; scan?: string } }) {
   const supabase = createClient();
   const user = await getCurrentUser();
   if (!user) return null;
@@ -58,6 +58,7 @@ export default async function FoodPage({ searchParams }: { searchParams: { logge
       topActions={<TopActions />}
       loadError={!!foodsError}
       justLogged={searchParams.logged === "1"}
+      scan={searchParams.scan === "1"}
       recipes={
         recipesError
           ? null

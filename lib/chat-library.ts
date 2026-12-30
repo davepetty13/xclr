@@ -100,6 +100,17 @@ export type ChatCard =
       weeks?: number | null;
       avoid?: string[];
     }
+  | {
+      key: string;
+      kind: "day"; // the day summary, made only on a tap
+      date: string;
+      sig: string; // of the day's facts: unchanged → this one is shown again
+      stats: { v: string; k: string }[];
+      good: string[];
+      watch: string[];
+      tomorrow: string | null;
+      status: "ended" | "shown" | "reopened";
+    }
   | { key: string; kind: "health_consent" };
 
 export type ChatMeta = { cards: ChatCard[] };

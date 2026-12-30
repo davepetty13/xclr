@@ -45,6 +45,7 @@ export function FoodTab({
   proteinTarget,
   loadError = false,
   justLogged = false,
+  scan = false,
   recipes,
   userId,
   topActions,
@@ -56,6 +57,7 @@ export function FoodTab({
   calTarget: number;
   proteinTarget: number;
   loadError?: boolean;
+  scan?: boolean; // opened from Coach → Scan a barcode
   justLogged?: boolean; // back from logging a recipe portion
   recipes: RecipeRow[] | null; // null = couldn't load
   userId: string;
@@ -144,7 +146,7 @@ export function FoodTab({
         </dl>
       </section>
 
-      <BarcodeScanner userId={userId} meal={meal} />
+      <BarcodeScanner userId={userId} meal={meal} startOpen={scan} />
 
       {error ? (
         <p role="alert" className="text-sm font-semibold text-ember-text">
