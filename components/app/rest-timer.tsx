@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useScreenOn } from "@/components/app/clock-hooks";
 import { Switch } from "@/components/app/switch";
 import { mmss } from "@/lib/look";
 
@@ -50,29 +51,7 @@ export function RestTimer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rest]);
 
-  // Keep the screen on while resting, where the phone allows it.
-  const lock = useRef<{ release: () => Promise<void> } | null>(null);
-  useEffect(() => {
-    let gone = false;
-    const nav = navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
-    const ask = () => {
-      if (document.visibilityState !== "visible") return;
-      nav.wakeLock?.request("screen").then(
-        (l) => {
-          if (gone) void l.release().catch(() => {});
-          else lock.current = l;
-        },
-        () => {}
-      );
-    };
-    ask();
-    document.addEventListener("visibilitychange", ask);
-    return () => {
-      gone = true;
-      document.removeEventListener("visibilitychange", ask);
-      void lock.current?.release().catch(() => {});
-    };
-  }, []);
+  useScreenOn();
 
   const paused = rest.pausedLeft != null;
   const up = left === 0;
@@ -111,7 +90,7 @@ export function RestTimer({
         </p>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => change(-15)} aria-label="15 seconds less" className="btn-secondary flex-1 !px-1">
+        <button type="button" onClick={() => change(-15)} aria-label="−15 s, 15 seconds less" className="btn-secondary flex-1 !px-1">
           −15 s
         </button>
         <button
@@ -122,7 +101,7 @@ export function RestTimer({
         >
           {paused ? "Resume" : "Pause"}
         </button>
-        <button type="button" onClick={() => change(15)} aria-label="15 seconds more" className="btn-secondary flex-1 !px-1">
+        <button type="button" onClick={() => change(15)} aria-label="+15 s, 15 seconds more" className="btn-secondary flex-1 !px-1">
           +15 s
         </button>
       </div>

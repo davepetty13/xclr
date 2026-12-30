@@ -1,7 +1,7 @@
 "use client";
 
 import { AVOID_TEXT } from "@/lib/coach-notebook";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -131,6 +131,33 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
   const estimate = card.items.some((f) => f.is_estimate);
   const ids = card.items.map((f) => f.id).filter((x): x is string => !!x);
   const toSave = card.items.filter((f) => f.is_estimate && !f.library_id && f.id);
+  // One button; with several foods you tick which to keep.
+  const [picking, setPicking] = useState(false);
+  const [skip, setSkip] = useState<Record<string, boolean>>({});
+  const saveBtn = useRef<HTMLButtonElement>(null);
+  const savedRef = useRef<HTMLParagraphElement>(null);
+  const listRef = useRef<HTMLFieldSetElement>(null);
+  const left = toSave.filter((f) => !saved[f.id!]);
+  const ticked = left.filter((f) => !skip[f.id!]);
+  const kept = toSave.filter((f) => saved[f.id!]);
+  const savedText = kept.length ? (toSave.length > 1 ? `${kept.map((f) => f.name).join(", ")} saved to library` : "Saved to library") : "";
+  const closePick = () => {
+    setPicking(false);
+    // The button is gone once every food is saved.
+    setTimeout(() => (saveBtn.current ?? savedRef.current)?.focus({ preventScroll: true }), 0);
+  };
+  const save = (list: string[]) =>
+    run(
+      async () => {
+        for (const id of list) {
+          const r = await saveFoodToLibrary(id);
+          if (!r.ok) return r;
+          setSaved((x) => ({ ...x, [id]: true })); // the ones before a failure stay saved
+        }
+        return { ok: true };
+      },
+      closePick
+    );
 
   return (
     <section aria-label={meal ? `Logged ${meal}` : "Logged food"} className={CARD}>
@@ -153,29 +180,50 @@ function FoodCardView({ card, cref }: { card: Extract<ChatCard, { kind: "food" }
             Today <strong className="font-display text-ink">{fmtInt(card.kcal_today)}</strong> kcal ·{" "}
             <strong className="font-display text-ink">{fmtInt(card.protein_today)}</strong> g protein
           </p>
-          <div className="mt-0.5 flex flex-wrap gap-2">
-            {toSave.map((f) =>
-              saved[f.id!] ? (
-                <span key={f.id} className="flex min-h-[44px] items-center text-sm font-semibold text-green">
-                  {toSave.length > 1 ? `${f.name} saved to library` : "Saved to library"}
-                </span>
-              ) : (
-                <button
-                  key={f.id}
-                  type="button"
-                  disabled={busy}
-                  className={BTN_PRIMARY}
-                  onClick={() =>
-                    run(
-                      () => saveFoodToLibrary(f.id!),
-                      () => setSaved((s) => ({ ...s, [f.id!]: true }))
-                    )
-                  }
-                >
-                  {toSave.length > 1 ? `Save ${f.name} to library` : "Save to library"}
+          {picking && left.length ? (
+            <fieldset ref={listRef} className="flex flex-col border-t border-hairline pt-2">
+              <legend className="sr-only">Foods to save to your library</legend>
+              <p aria-hidden="true" className="text-sm font-semibold text-ink">Save to library</p>
+              {left.map((f) => (
+                <label key={f.id} className="flex min-h-[44px] items-center gap-3 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    checked={!skip[f.id!]}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      setSkip((x) => ({ ...x, [f.id!]: !on }));
+                    }}
+                    className="h-5 w-5 shrink-0 accent-green"
+                  />
+                  <span className="min-w-0">{f.name}</span>
+                </label>
+              ))}
+              <div className="mt-1 flex gap-2">
+                <button type="button" disabled={busy || !ticked.length} className={BTN_PRIMARY} onClick={() => void save(ticked.map((f) => f.id!))}>
+                  {busy ? "Saving…" : `Save ${ticked.length}`}
                 </button>
-              )
-            )}
+                <button type="button" disabled={busy} className={BTN_SECONDARY} onClick={closePick}>
+                  Cancel
+                </button>
+              </div>
+            </fieldset>
+          ) : null}
+          <p ref={savedRef} tabIndex={-1} role="status" className={savedText ? "text-sm font-semibold text-green outline-none" : "sr-only"}>
+            {savedText}
+          </p>
+          <div className="mt-0.5 flex flex-wrap gap-2">
+            {left.length && !picking ? (
+              <button type="button" ref={saveBtn} disabled={busy} className={BTN_SECONDARY} onClick={() => {
+                  if (left.length === 1) return void save([left[0].id!]);
+                  setPicking(true);
+                  setTimeout(() => {
+                    listRef.current?.querySelector("input")?.focus({ preventScroll: true });
+                    listRef.current?.scrollIntoView({ block: "center" });
+                  }, 0);
+                }}>
+                Save to library
+              </button>
+            ) : null}
             <Link href="/food" className={BTN_SECONDARY}>
               Edit
             </Link>

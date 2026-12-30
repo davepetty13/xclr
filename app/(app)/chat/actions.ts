@@ -17,6 +17,7 @@ import {
   type ParsedCorrection,
   type ParsedInput,
 } from "@/lib/parse-schema";
+import { foodLine, sleepLine, toLineMode, weightLine, workoutLine, type LineMode } from "@/lib/coach-lines";
 import {
   PARSE_SYSTEM_PROMPT,
   REREAD_NOTE,
@@ -92,6 +93,7 @@ async function todayTotals(supabase: Supa, userId: string, win: Win) {
     .gte("logged_at", win.start)
     .lt("logged_at", win.end);
   return {
+    count: (data ?? []).length,
     kcal: (data ?? []).reduce((s, r) => s + (Number(r.kcal) || 0), 0),
     protein: (data ?? []).reduce((s, r) => s + (Number(r.protein_g) || 0), 0),
   };
@@ -257,6 +259,35 @@ async function persistTurn(
     return null;
   }
   return (data?.id as string) ?? null;
+}
+
+// Who the one-line comment is for, and how they want it.
+async function lineSetup(supabase: Supa, userId: string): Promise<{ mode: LineMode; name: string | null; target: number | null }> {
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("display_name, coach_persona, daily_protein_target")
+    .eq("id", userId)
+    .maybeSingle();
+  // Can't tell what they chose → say nothing extra.
+  if (error || !data) return { mode: "off", name: null, target: null };
+  return {
+    mode: toLineMode(data.coach_persona),
+    name: (data.display_name as string | null) ?? null,
+    target: Number(data.daily_protein_target) || null,
+  };
+}
+
+// The coach's line for food just saved; the card under it lists the food and
+// totals, so the plain "Logged: …" line is only used when comments are off.
+async function foodReply(
+  supabase: Supa,
+  userId: string,
+  items: CardFood[],
+  totals: { count: number; protein: number },
+  plain: string
+): Promise<string> {
+  const s = await lineSetup(supabase, userId);
+  return foodLine({ mode: s.mode, name: s.name, items, proteinToday: totals.protein, proteinTarget: s.target, turn: totals.count }) ?? plain;
 }
 
 // ---------- recent context + corrections ----------
@@ -544,6 +575,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
   const failed: string[] = [];
   let todayFoodCard: Extract<ChatCard, { kind: "food" }> | null = null;
   let fixCard: Extract<ChatCard, { kind: "food_fixed" }> | null = null;
+  let todayLog: { kind: "weight" } | { kind: "sleep"; minutes: number | null } | { kind: "workout"; sets: number } | null = null;
   let callCoach = askOnly;
   let parsed: ParsedInput | null = null;
 
@@ -579,7 +611,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
         protein_today: totals.protein,
         status: "logged",
       };
-      const reply = loggedFoodsLine(said.meal, written.map((f) => `${f.name}, ${f.serving}`), totals.kcal, totals.protein);
+      const reply = await foodReply(supabase, userId, written, totals, loggedFoodsLine(said.meal, written.map((f) => `${f.name}, ${f.serving}`), totals.kcal, totals.protein));
       const messageId = await persistTurn(supabase, userId, clean, reply, [card]);
       return { ok: true, reply, cards: [card], messageId, kcal_today: totals.kcal, protein_today: totals.protein };
     }
@@ -602,7 +634,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
         protein_today: totals.protein,
         status: "logged",
       };
-      const reply = loggedFoodsLine(match.meal, written.map((f) => f.name), totals.kcal, totals.protein);
+      const reply = await foodReply(supabase, userId, written, totals, loggedFoodsLine(match.meal, written.map((f) => f.name), totals.kcal, totals.protein));
       const messageId = await persistTurn(supabase, userId, clean, reply, [card]);
       return { ok: true, reply, cards: [card], messageId, kcal_today: totals.kcal, protein_today: totals.protein };
     }
@@ -820,6 +852,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
             status: "saved",
           });
           justLogged.push(`weight ${kg} kg for ${dayWord(day, win.date)}`);
+          if (isToday) todayLog = { kind: "weight" };
           lines.push(isToday ? "Weight saved." : `Weight saved for ${dayWord(day, win.date)}.`);
         }
       }
@@ -859,6 +892,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
           status: "saved",
         });
         justLogged.push(`sleep for ${dayWord(day, win.date)}`);
+        if (isToday) todayLog = { kind: "sleep", minutes: parsed.sleep.duration_min };
         lines.push(isToday ? "Sleep saved." : `Sleep saved for ${dayWord(day, win.date)}.`);
       }
     }
@@ -917,6 +951,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
         }
         if (setsOk) {
           justLogged.push(`${parsed.workout.type ?? "workout"} for ${dayWord(day, win.date)}`);
+          if (isToday) todayLog = { kind: "workout", sets: setRows.length };
           lines.push(isToday ? "Workout logged." : `Workout logged for ${dayWord(day, win.date)}.`);
         }
       }
@@ -1023,9 +1058,19 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
   if (todayFoodCard) {
     todayFoodCard.kcal_today = totals.kcal;
     todayFoodCard.protein_today = totals.protein;
-    lines.unshift(
-      loggedFoodsLine(todayFoodCard.meal, todayFoodCard.items.map((f) => f.name), totals.kcal, totals.protein)
-    );
+    const plain = loggedFoodsLine(todayFoodCard.meal, todayFoodCard.items.map((f) => f.name), totals.kcal, totals.protein);
+    // One comment a message, and none when the coach is answering anyway.
+    lines.unshift(callCoach ? plain : await foodReply(supabase, userId, todayFoodCard.items, totals, plain));
+  } else if (!callCoach && todayLog && !parsed?.health_update) {
+    const s = await lineSetup(supabase, userId);
+    const turn = new Date().getDate();
+    const line =
+      todayLog.kind === "workout"
+        ? workoutLine({ mode: s.mode, name: s.name, sets: todayLog.sets, turn })
+        : todayLog.kind === "sleep"
+          ? sleepLine(s.mode, s.name, todayLog.minutes, turn)
+          : weightLine(s.mode, s.name, turn);
+    if (line) lines.push(line);
   }
   if (fixCard) {
     fixCard.kcal_today = totals.kcal;
@@ -1086,7 +1131,7 @@ export async function logFromLibrary(libraryId: string, meal: string | null): Pr
     protein_today: totals.protein,
     status: "logged",
   };
-  const reply = loggedFoodsLine(m, [row.name], totals.kcal, totals.protein);
+  const reply = await foodReply(supabase, userId, written, totals, loggedFoodsLine(m, [row.name], totals.kcal, totals.protein));
   const label = `${row.name}${row.serving ? ` ${row.serving}` : ""}`;
   const messageId = await persistTurn(supabase, userId, label, reply, [card]);
   return { ok: true, reply, cards: [card], messageId, kcal_today: totals.kcal, protein_today: totals.protein };

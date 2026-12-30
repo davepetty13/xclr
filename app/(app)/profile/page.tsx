@@ -15,6 +15,7 @@ import { LookSwitch } from "@/components/app/look-switch";
 import { DeleteMyData } from "@/components/app/delete-my-data";
 import { TakeTourRow } from "@/components/app/tour-launchers";
 import { ProfilePhoto } from "@/components/app/profile-photo";
+import { LINE_LABEL, toLineMode } from "@/lib/coach-lines";
 import { loadAvatar } from "@/lib/avatar";
 
 // "You": the look, then everything from signup and the app's settings, each on
@@ -28,7 +29,7 @@ export default async function ProfilePage() {
     supabase
       .from("profiles")
       .select(
-        "display_name, height_cm, weight_unit, timezone, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
+        "display_name, height_cm, weight_unit, timezone, coach_persona, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
       )
       .eq("id", user.id)
       .single(),
@@ -38,6 +39,7 @@ export default async function ProfilePage() {
     supabase.from("profiles").select("theme, rest_auto, rest_seconds").eq("id", user.id).maybeSingle(),
     loadAvatar(),
   ]);
+  const lineMode = toLineMode(p?.coach_persona);
   const owner = access?.role === "owner";
   // Delete: never for the owner (by id or row), and never when the access
   // lookup failed (getCurrentAccess throws → null) — fail closed.
@@ -110,6 +112,7 @@ export default async function ProfilePage() {
           <div className="rows">
             <LinkRow href="/profile/notebook" title="Coach notebook" hint="Injuries, preferences, life" />
             <LinkRow href="/profile/health" title="Health and injuries" hint={healthHint} />
+            <LinkRow href="/profile/coach-lines" title="Coach comments" hint={`After you log · ${LINE_LABEL[lineMode]}`} />
           </div>
         </section>
 

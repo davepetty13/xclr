@@ -20,7 +20,10 @@ import type { ShareBundle } from "@/lib/share-cards";
 import { ExerciseHelp } from "@/components/app/exercise-demo";
 import { RestTimer, type Rest } from "@/components/app/rest-timer";
 import { Check, Chevron, Orb, Ring, RowText } from "@/components/app/ui";
-import { playBeep, primeAudio, soundOn } from "@/lib/beep";
+import { useEndBeep } from "@/components/app/clock-hooks";
+import { TimerRow, WorkTimer, minutesDone, type Work } from "@/components/app/work-timer";
+import { workoutLine, type LineMode } from "@/lib/coach-lines";
+import { primeAudio } from "@/lib/beep";
 import type { RestPrefs } from "@/lib/look";
 import { saveCheck } from "@/lib/rep-checks";
 import type { CameraSet } from "@/components/app/rep-camera";
@@ -102,6 +105,7 @@ export function LogSession({
   rest: restPrefs,
   home = false,
   isDone = false,
+  lines,
 }: {
   userId: string;
   dayId: string;
@@ -112,6 +116,7 @@ export function LogSession({
   rest: RestPrefs;
   home?: boolean; // "Train at home" is on (saved in the draft too)
   isDone?: boolean; // this day is already logged this week
+  lines: { mode: LineMode; name: string | null }; // coach comments
 }) {
   const router = useRouter();
   const [cells, setCells] = useState<Record<string, Cell>>({});
@@ -138,6 +143,9 @@ export function LogSession({
   // "This set / 2 sets / All 3 left": how many sets the button logs.
   const [multi, setMulti] = useState(1);
   const [rest, setRest] = useState<Rest | null>(null);
+  // Countdown for a set in minutes (a walk). Saved in the draft like the rest.
+  const [work, setWork] = useState<Work | null>(null);
+  const [praise, setPraise] = useState<string | null>(null);
   // Camera rep counter: open for this set, and what it counted (this phone only).
   const [counting, setCounting] = useState<string | null>(null); // the set it is open for
   const [counted, setCounted] = useState<Record<string, CameraSet>>({});
@@ -203,6 +211,7 @@ export function LogSession({
           entries?: Record<string, Cell>;
           note?: string;
           rest?: Rest | null;
+          work?: Work | null;
           done0?: Record<string, { ex: LogExercise; home: boolean }>;
         };
         if (d.cells) setCells(d.cells);
@@ -214,6 +223,8 @@ export function LogSession({
         }
         // A rest that ran out long ago isn't a rest any more.
         if (d.rest && (d.rest.pausedLeft != null || d.rest.end > Date.now() - 10 * 60_000)) setRest(d.rest);
+        // A walk you came back to late still counts; one from another day does not.
+        if (d.work?.ex && d.work.at > Date.now() - 12 * 60 * 60_000) setWork(d.work);
       }
     } catch {
       // ignore a malformed draft
@@ -227,26 +238,15 @@ export function LogSession({
     try {
       // Cells are keyed by row (home rows are "home:…"), so switching Train at
       // home on/off or editing the day keeps every set; `home` records the mode.
-      localStorage.setItem(draftKey, JSON.stringify({ cells, entries, note, rest, home, done0 }));
+      localStorage.setItem(draftKey, JSON.stringify({ cells, entries, note, rest, work, home, done0 }));
     } catch {
       // storage unavailable/full — non-fatal
     }
-  }, [loaded, done, draftKey, cells, entries, note, rest, home, done0]);
+  }, [loaded, done, draftKey, cells, entries, note, rest, work, home, done0]);
 
-  // The rest timer beeps once when it runs out, on any of these views.
-  const restEnd = rest && rest.pausedLeft == null ? rest.end : null;
-  useEffect(() => {
-    if (restEnd == null) return;
-    const ms = restEnd - Date.now();
-    if (ms <= 0) return;
-    const t = setTimeout(() => {
-      if (soundOn()) {
-        playBeep(true);
-        setTimeout(() => playBeep(true), 260);
-      }
-    }, ms);
-    return () => clearTimeout(t);
-  }, [restEnd]);
+  // Both timers beep when they run out, on any of these views.
+  useEndBeep(rest && rest.pausedLeft == null ? rest.end : null);
+  useEndBeep(work && work.pausedLeft == null ? work.end : null);
 
   const key = (peId: string, i: number) => `${peId}:${i}`;
 
@@ -270,6 +270,11 @@ export function LogSession({
   const remember = (ex: LogExercise) => setDone0((d) => (d[ex.rowKey] ? d : { ...d, [ex.rowKey]: { ex, home } }));
 
   async function finish() {
+    // Never finish over a timed set that isn't logged.
+    if (work && minutesDone(work) > 0) {
+      setError(`Your ${work.ex.name} timer isn't logged yet. Log it or cancel it first.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     const sets: SetInput[] = allLogged().map(({ ex, i, v }) => ({
@@ -301,6 +306,8 @@ export function LogSession({
         // non-fatal
       }
       setRest(null);
+      setWork(null);
+      setPraise(workoutLine({ ...lines, sets: sets.length, planned: totalSets, turn: new Date().getDate() }));
       setSavedCount(sets.length);
       setSessionId(r.sessionId);
       setDone(true);
@@ -334,6 +341,25 @@ export function LogSession({
   const loggedSets = (ex: LogExercise) => Array.from({ length: setCount(ex) }, (_, i) => i).filter((i) => isLogged(ex, i));
   const nextOpen = (ex: LogExercise) => Array.from({ length: setCount(ex) }, (_, i) => i).find((i) => !isLogged(ex, i)) ?? null;
   const complete = (ex: LogExercise) => nextOpen(ex) == null;
+  // The exercise a minutes timer is on, so the list can lead back to it.
+  const timerAt = work ? exercises.findIndex((e) => e.rowKey === work.row && isTimed(e) && nextOpen(e) === work.set) : -1;
+  const timerRow = work ? (
+    <TimerRow
+      work={work}
+      onOpen={timerAt >= 0 ? () => go(timerAt) : null}
+      onLog={(m) => {
+        setDone0((d) => (d[work.row] ? d : { ...d, [work.row]: { ex: work.ex, home: work.home } }));
+        setCells((all) => ({ ...all, [key(work.row, work.set)]: { load: String(m), reps: "", rpe: "" } }));
+        setWork(null);
+        setError(null);
+      }}
+      onCancel={() => {
+        setWork(null);
+        setError(null);
+      }}
+    />
+  ) : null;
+  const focusTop = () => setTimeout(() => headRef.current?.focus({ preventScroll: true }), 0);
   const totalSets = exercises.reduce((n, e) => n + setCount(e), 0);
   const totalLogged = exercises.reduce((n, e) => n + loggedSets(e).length, 0);
   const everySet = allLogged();
@@ -414,8 +440,17 @@ export function LogSession({
         </div>
         <div>
           <p className="font-display text-xl font-bold text-ink">Session logged</p>
-          <p className="mt-1 text-sm text-muted">Nice work. It&apos;s in your history and feeds next week&apos;s review.</p>
+          <p className="mt-1 text-sm text-muted">It&apos;s in your history and feeds next week&apos;s review.</p>
         </div>
+        {praise ? (
+          <div className="flex items-start gap-3">
+            <Orb />
+            <p className="min-w-0 pt-0.5 text-base text-ink">
+              <span className="sr-only">Your coach: </span>
+              {praise}
+            </p>
+          </div>
+        ) : null}
         {sessionId ? (
           <button ref={shareBtnRef} type="button" aria-haspopup="dialog" onClick={() => void openShare()} disabled={shareBusy} className="btn-primary btn-lg w-full">
             {shareBusy ? "Getting your numbers…" : "Share this session"}
@@ -485,6 +520,7 @@ export function LogSession({
             );
           })}
         </ul>
+        {timerRow}
         {noteField}
         {errorLine}
         <button type="button" onClick={() => void finish()} disabled={busy || !started} className="btn-primary btn-lg w-full">
@@ -577,11 +613,13 @@ export function LogSession({
               ? `Log ${n} sets · ${words}`
               : `Log set ${cur + 1} · ${words}`;
 
-    const log = () => {
-      if (cur == null || !ready) return;
+    // minutes: from the timer, instead of what is in the box.
+    const log = (minutes?: number) => {
+      if (cur == null || (!ready && minutes == null)) return;
       primeAudio(); // iPhone: sound only starts from a tap
-      const clean: Cell = { load: num(c.load) != null ? c.load.trim() : "", reps: c.reps.trim(), rpe: num(c.rpe) != null ? c.rpe.trim() : "" };
-      const targets = editingSet != null ? [editingSet] : fill;
+      const clean: Cell = { load: minutes != null ? String(minutes) : num(c.load) != null ? c.load.trim() : "", reps: c.reps.trim(), rpe: num(c.rpe) != null ? c.rpe.trim() : "" };
+      const targets = editingSet != null ? [editingSet] : minutes != null ? [cur] : fill;
+      if (work?.row === ex.rowKey) setWork(null);
       remember(ex);
       const cam = counted[k];
       setCounted({}); // used up: undoing or redoing this set starts clean
@@ -623,6 +661,39 @@ export function LogSession({
             : "to aim for"
           : "reps to aim for";
     const rpeHint = ex.target_rpe_low != null && ex.target_rpe_high != null ? `RPE ${ex.target_rpe_low}–${ex.target_rpe_high}` : "RPE";
+
+    // Timer running for this set: it takes over until you log or cancel.
+    if (work && timed && cur != null && editingSet == null && work.row === ex.rowKey && work.set === cur) {
+      return (
+        <div data-view="focus" className="flex flex-col gap-4">
+          {backBar(ex.name, `Set ${cur + 1} of ${count}`, pos)}
+          <WorkTimer
+            work={work}
+            setWork={setWork}
+            onLog={(m) => {
+              log(m);
+              focusTop();
+            }}
+            onCancel={() => {
+              setWork(null);
+              setError(null);
+              focusTop();
+            }}
+            focusTop={focusTop}
+          />
+          {ex.coach_note ? (
+            <div className="flex items-start gap-3 border-t border-hairline pt-4">
+              <Orb />
+              <p className="min-w-0 pt-0.5 text-sm text-ink">
+                <span className="sr-only">Your coach: </span>
+                {ex.coach_note}
+              </p>
+            </div>
+          ) : null}
+          {errorLine}
+        </div>
+      );
+    }
 
     return (
       <div data-view="focus" className="flex flex-col gap-4">
@@ -746,8 +817,28 @@ export function LogSession({
                 })}
               </div>
             ) : null}
-            <button type="button" disabled={!ready} onClick={log} className="btn-primary btn-lg tnum w-full">
-              {buttonLabel}
+            {timed && editingSet == null && work ? (
+              <button type="button" className="btn-secondary w-full" onClick={() => go(timerAt >= 0 ? timerAt : null)}>
+                Your {work.ex.name} timer is still on
+              </button>
+            ) : timed && editingSet == null && ready ? (
+              <button
+                type="button"
+                className="btn-primary btn-lg w-full"
+                onClick={() => {
+                  primeAudio();
+                  const len = Math.min(600, num(c.load) ?? 0) * 60;
+                  setWork({ row: ex.rowKey, set: cur, len, end: Date.now() + len * 1000, pausedLeft: null, at: Date.now(), ex, home });
+                  setMulti(1);
+                  window.scrollTo(0, 0);
+                  focusTop();
+                }}
+              >
+                {openSets.length > 1 ? `Start timer for set ${cur + 1}` : "Start timer"}
+              </button>
+            ) : null}
+            <button type="button" disabled={!ready} onClick={() => log()} className={`${timed && editingSet == null && ready ? "btn-secondary" : "btn-primary btn-lg"} tnum w-full`}>
+              {timed && editingSet == null && ready ? `Already done · log ${n > 1 ? `${n} sets · ` : ""}${words}` : buttonLabel}
             </button>
             {editingSet != null ? (
               <div className="grid grid-cols-2 gap-2">
@@ -955,6 +1046,7 @@ export function LogSession({
         </button>
       ) : null}
       {errorLine}
+      {timerRow}
 
       <ul className="rows">
         {exercises.map((e, i) => {

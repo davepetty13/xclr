@@ -5,6 +5,7 @@ import { getUserTz } from "@/lib/goal-change";
 import { LogSession, type LogExercise } from "@/components/app/log-session";
 import { homeDefaultsFromEquipment, homeSwapFor, normalizeEquipment } from "@/lib/home-swaps";
 import { ShareSessionButton } from "@/components/app/share-session-button";
+import { toLineMode } from "@/lib/coach-lines";
 import { SkipDay } from "./skip-day";
 import { DayPicker } from "./day-picker";
 import { UnsavedDrafts } from "./unsaved-drafts";
@@ -80,7 +81,7 @@ export default async function WorkoutTodayPage({
     getPlanState(supabase, user.id, status.program.id, status.weekStartedOn),
     loadNotebook(supabase, user.id, today),
     // Own query: before migration 017 it just comes back empty (defaults).
-    supabase.from("profiles").select("rest_auto, rest_seconds").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("rest_auto, rest_seconds, display_name, coach_persona").eq("id", user.id).maybeSingle(),
     supabase
       .from("workout_sessions")
       .select("id, performed_at, program_day_id")
@@ -283,6 +284,7 @@ export default async function WorkoutTodayPage({
           rest={toRestPrefs(restRow)}
           home={atHome}
           isDone={day.done}
+          lines={{ mode: restRow ? toLineMode(restRow.coach_persona) : "off", name: (restRow?.display_name as string | null) ?? null }}
         />
       )}
 
