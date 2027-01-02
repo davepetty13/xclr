@@ -100,7 +100,7 @@ export default async function ProfilePage() {
           <GroupTitle id="about-h">About you</GroupTitle>
           <div className="rows">
             <LinkRow href="/profile/body" title="Body" hint="Name, height, birthday" />
-            <LinkRow href="/profile/figure" title="Your 3D body" hint={`${figure ? FIGURE_LABEL[figure] : "Pick one"} · shown in your muscle map`} />
+            <LinkRow href="/profile/figure" title="Your 3D body" hint={`${figure ? FIGURE_LABEL[figure] : "Pick one"} · muscle map and exercises`} />
             <LinkRow
               href="/profile/goals"
               title="Goals"

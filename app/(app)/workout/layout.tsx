@@ -4,6 +4,8 @@ import { stillWaiting } from "@/lib/pending-plan";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveProgram } from "@/lib/programs";
 import { getCurrentUser } from "@/lib/session";
+import { FigureProvider } from "@/components/app/exercise-3d";
+import { toFigure, type Figure } from "@/lib/figure";
 
 export default async function WorkoutLayout({
   children,
@@ -14,7 +16,10 @@ export default async function WorkoutLayout({
   const supabase = createClient();
   const user = await getCurrentUser();
   let pending = 0;
+  let figure: Figure | null = null;
   if (user) {
+    const { data: prof } = await supabase.from("profiles").select("coach_persona, sex").eq("id", user.id).maybeSingle();
+    figure = toFigure(prof?.coach_persona, prof?.sex);
     const program = await getActiveProgram(supabase, user.id);
     const { count } = !program ? { count: 0 } : await supabase
       .from("progression_proposals")
@@ -32,7 +37,9 @@ export default async function WorkoutLayout({
         <ScreenHeader title="Train" />
         <WorkoutNav pendingReviews={pending} />
       </div>
-      <div className="mt-4">{children}</div>
+      <div className="mt-4">
+        <FigureProvider figure={figure}>{children}</FigureProvider>
+      </div>
     </main>
   );
 }

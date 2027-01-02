@@ -296,13 +296,14 @@ export function repMs(m: Move3D): number {
 }
 
 // Where the move is at `ms` into the set: the pose, which phase, which rep.
-export function frameAt(m: Move3D, ms: number): { key: Key; phase: Phase; phaseIdx: number; rep: number; inPhase: number } {
+// `pos` is the same place along the keys (or 0…1 round a loop), for the glass body.
+export function frameAt(m: Move3D, ms: number): { key: Key; phase: Phase; phaseIdx: number; rep: number; inPhase: number; pos: number } {
   const cyc = repMs(m);
   const rep = Math.floor(ms / cyc);
   let t = ((ms % cyc) + cyc) % cyc;
   if (m.loop) {
     const ph = m.tempo[0] ?? { label: "GO", to: 0, ms: cyc, cue: "" };
-    return { key: m.loop(t / cyc), phase: ph, phaseIdx: 0, rep, inPhase: t / cyc };
+    return { key: m.loop(t / cyc), phase: ph, phaseIdx: 0, rep, inPhase: t / cyc, pos: t / cyc };
   }
   let from = m.cyclic ? 0 : (m.tempo[m.tempo.length - 1]?.to ?? 0);
   for (let i = 0; i < m.tempo.length; i++) {
@@ -310,12 +311,12 @@ export function frameAt(m: Move3D, ms: number): { key: Key; phase: Phase; phaseI
     if (t < ph.ms || i === m.tempo.length - 1) {
       const k = Math.min(1, t / ph.ms);
       const p = from + (ph.to - from) * ease(k);
-      return { key: keyAt(m, p), phase: ph, phaseIdx: i, rep, inPhase: k };
+      return { key: keyAt(m, p), phase: ph, phaseIdx: i, rep, inPhase: k, pos: p };
     }
     t -= ph.ms;
     from = ph.to;
   }
-  return { key: m.keys[0], phase: m.tempo[0], phaseIdx: 0, rep, inPhase: 0 };
+  return { key: m.keys[0], phase: m.tempo[0], phaseIdx: 0, rep, inPhase: 0, pos: 0 };
 }
 
 // Where each highlighted muscle sits on a solved pose (for the glow marks).

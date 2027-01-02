@@ -82,6 +82,7 @@ export function FollowAlong({
   const feelId = useId();
   const [stage, setStage] = useState<Stage>("ready");
   const [count, setCount] = useState(3);
+  const [shown, setShown] = useState(false); // the figure is on screen
   const [paused, setPaused] = useState(false);
   const [clockKey, setClockKey] = useState(0);
   const [reps, setReps] = useState(0); // completed animation cycles
@@ -162,7 +163,7 @@ export function FollowAlong({
 
   // 3-2-1, then go.
   useEffect(() => {
-    if (stage !== "ready") return;
+    if (stage !== "ready" || !shown) return; // wait for the figure: a timed set must not start on a blank screen
     let n = 3;
     setCount(3);
     beep(false);
@@ -184,7 +185,7 @@ export function FollowAlong({
       setStage("go"); // the figure's first phase beeps "go"
     }, 1000);
     return () => clearInterval(t);
-  }, [stage, beep]);
+  }, [stage, shown, beep]);
 
   // Pause bookkeeping for the wall clock.
   useEffect(() => {
@@ -195,6 +196,8 @@ export function FollowAlong({
       c.pausedAt = 0;
     }
   }, [paused]);
+
+  const onFigure = useCallback(() => setShown(true), []);
 
   const finishSet = useCallback(
     (repsDone: number, secsDone: number) => {
@@ -353,7 +356,7 @@ export function FollowAlong({
               {stage === "ready" ? `Set ${setNo}: get ready` : `Set ${setNo}: go`}
             </h2>
           ) : null}
-          <div className="relative">
+          <div className="stage-wrap relative">
             <Exercise3D
               move={move}
               paused={stage !== "go" || paused}
@@ -361,14 +364,15 @@ export function FollowAlong({
               onPhase={onPhase}
               showHud={false}
               keepClock
+              onReady={onFigure}
               onUnavailable={() => {
                 onUnavailable?.();
                 onClose();
               }}
             />
-            <div className="pointer-events-none absolute left-3 right-3 top-2.5 flex items-start justify-between" aria-hidden="true">
+            <div className="stage-hud pointer-events-none absolute left-3 right-3 top-2.5 flex items-start justify-between" aria-hidden="true">
               <span className="font-display text-2xl font-extrabold tracking-[-0.01em] text-ink">
-                {stage === "ready" ? count : (phase?.label ?? "GO")}
+                {stage === "ready" ? (shown ? count : null) : (phase?.label ?? "GO")}
                 {sideNow ? <span className="block text-xs font-bold text-muted">SIDE {sideNow}</span> : null}
               </span>
               <span className="tnum text-right font-display text-3xl font-extrabold leading-none text-ink">

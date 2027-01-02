@@ -9,7 +9,7 @@ export default async function FigurePage() {
   if (!user) return null;
   const { data, error } = await createClient().from("profiles").select("coach_persona, sex").eq("id", user.id).maybeSingle();
   return (
-    <SubPage title="Your 3D body" hint="Shown in your muscle map">
+    <SubPage title="Your 3D body" hint="Shown in your muscle map and exercises">
       {error || !data ? (
         <p role="alert" className="text-base text-ink">Couldn&apos;t load this. Go back and try again.</p>
       ) : (

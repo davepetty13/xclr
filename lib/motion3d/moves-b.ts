@@ -696,7 +696,7 @@ export const MOVES_B: Move3D[] = [
     key: "shrug",
     name: "Dumbbell shrug",
     aliases: ["shrug", "shrugs", "dumbbell shrug", "dumbbell shrugs", "trap shrug"],
-    view: "front",
+    view: "back",
     keys: [stand({ arm: L([0.16, -1, 0], [0.05, -1, 0.03]) }), stand({ arm: L([0.16, -1, 0], [0.05, -1, 0.03]), shrug: 0.075 })],
     tempo: rep({ go: "Lift your shoulders straight up toward your ears.", top: "Hold for a second.", back: "Lower slowly for 2 seconds.", start: "Arms long and loose, shoulders down." }, ["SHRUG", "HOLD", "LOWER", "START"], [800, 1000, 2000, 500]),
     db: "neutral",

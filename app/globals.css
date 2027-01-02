@@ -59,6 +59,8 @@
   --figure-stage-top: #2a312d;
 
   /* same in both looks */
+  --stage-top: #101a15; /* behind the 3D body in exercise demos */
+  --stage-line: rgba(244, 241, 234, 0.1);
   --muscle-today: #f9a04a; /* muscle map legend, close to the 3D glow */
   --muscle-earlier: #b84a1c;
   --muscle-none: #0d1411;
@@ -527,6 +529,17 @@ body {
       border-radius: var(--radius-tile);
       background: var(--night);
     }
+  }
+
+  /* An exercise demo with the 3D body: black in both looks. */
+  .glass-stage {
+    background: radial-gradient(70% 60% at 50% 38%, var(--stage-top), var(--night));
+    box-shadow: inset 0 0 0 1px var(--stage-line);
+  }
+  /* Text laid over it stays light in the light look. */
+  .stage-wrap:has(.glass-stage) .stage-hud {
+    --ink: var(--night-text);
+    --muted: var(--night-muted);
   }
 
   /* Small status marks. */

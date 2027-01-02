@@ -11,56 +11,7 @@
 // The version is in the file name, so phones keep it for good.
 import type { Figure } from "@/lib/figure";
 import type { Part } from "@/lib/muscle-parts";
-
-type Three = typeof import("three");
-// Part numbers inside the files; 0 is none. Inner thighs: no exercise in the
-// library reports them, so they stay dark.
-const FILE_PARTS: (Part | null)[] = ["Shoulders", "Chest", "Back", "Biceps", "Triceps", "Core", "Glutes", "Quads", null, "Hamstrings", "Calves"];
-
-const VERT = `
-attribute float cav; attribute vec3 soft; attribute vec2 heat;
-varying vec3 vN, vS, vV, vB; varying float vCav; varying vec2 vHeat;
-void main(){ vCav = cav; vHeat = heat; vB = position;
-  vN = normalize(normalMatrix * normal); vS = normalize(normalMatrix * soft);
-  vec4 mv = modelViewMatrix * vec4(position, 1.); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`;
-const FRAG = `
-varying vec3 vN, vS, vV, vB; varying float vCav; varying vec2 vHeat;
-// Light inside the body: brightest in the middle of the muscle, gone before its edge.
-vec3 ember(float i){ return mix(mix(vec3(.22, .018, .002), vec3(.86, .13, .018), smoothstep(0., .5, i)), vec3(1., .44, .085), smoothstep(.42, 1., i) * .85); }
-vec3 edge(float t){ vec3 g = vec3(.20, .78, .47), y = vec3(.91, .72, .30), o = vec3(.95, .45, .26); return t < .5 ? mix(o, y, smoothstep(.05, .5, t)) : mix(y, g, smoothstep(.5, .8, t)); }
-void main(){
-  vec3 V = normalize(vV), S = normalize(vS), N = normalize(mix(normalize(vN), S, .45));
-  float nv = clamp(dot(N, V), 0., 1.), crease = mix(.42, 1., smoothstep(-.24, .18, vCav));
-  vec3 K = normalize(vec3(.45, .85, .6)); float spec = pow(clamp(dot(N, normalize(K + V)), 0., 1.), 42.);
-  float sk = clamp(dot(S, K) * .5 + .5, 0., 1.), sf = clamp(dot(S, V), 0., 1.);
-  float sum = clamp(vHeat.x + vHeat.y, 0., 1.), day = vHeat.x / max(.001, vHeat.x + vHeat.y);
-  float i = pow(smoothstep(.03, .97, sum), 1.6) * mix(.46, 1., day);
-  float core = i * mix(.34, 1.02, sf * sf) * mix(.74, 1.08, sk) * mix(.84, 1.04, crease);
-  vec3 lit = (ember(core) * mix(.50, 1.08, core) + vec3(1., .55, .22) * pow(sf, 6.) * i * i * .07) * smoothstep(0., .5, i);
-  lit *= mix(mix(.34, .92, smoothstep(.42, 1., crease)), 1., day); // earlier days: deeper, with the muscle lines still showing
-  vec3 a = edge(clamp(vB.y / 1.75, 0., 1.) + .07 * sin(vB.y * 3.));
-  vec3 c = a * (pow(1. - nv, 3.2) * 1.05 + .004) + a * (1. - crease) * .035 + vec3(spec * .07);
-  c = c * (1. - smoothstep(.10, .80, i) * .94) + lit;
-  c = c / (1. + max(0., max(c.r, max(c.g, c.b)) - .82) * .7); gl_FragColor = vec4(c, 1.);
-  #include <colorspace_fragment>
-}`;
-
-// One download per figure per visit (the browser also keeps the file).
-const files = new Map<Figure, Promise<ArrayBuffer>>();
-function bodyFile(f: Figure): Promise<ArrayBuffer> {
-  let p = files.get(f);
-  if (!p) {
-    p = fetch(`/body/${f}-v1.bin`).then(async (r) => {
-      if (!r.ok) throw new Error(`body ${r.status}`);
-      const raw = await r.arrayBuffer();
-      if (new Uint8Array(raw)[0] !== 31) return raw; // already unpacked on the way
-      return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-    });
-    p.catch(() => files.delete(f)); // a failed download can be tried again
-    files.set(f, p);
-  }
-  return p;
-}
+import { FILE_PARTS, frag, bodyFile, paintHeat, readBody, vert, type Three } from "@/lib/body3d/skin";
 
 // Where the camera looks for each muscle: height in metres, and the side it's on.
 const SPOT: Record<Part, [number, number]> = {
@@ -87,7 +38,7 @@ export function buildBody(T: Three, canvas: HTMLCanvasElement, opts: { still: ()
   renderer.setClearColor(0, 0);
   const scene = new T.Scene();
   const cam = new T.PerspectiveCamera(30, 1, 0.1, 30);
-  const mat = new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG });
+  const mat = new T.ShaderMaterial({ vertexShader: vert(false), fragmentShader: frag(false) });
   const ray = new T.Raycaster();
   type Loaded = { mesh: import("three").Mesh; at: import("three").BufferAttribute; part: Uint8Array; share: Uint8Array };
   const bodies = new Map<Figure, Loaded>();
@@ -137,21 +88,7 @@ export function buildBody(T: Three, canvas: HTMLCanvasElement, opts: { still: ()
     wake();
   };
   const paint = (b: Loaded) => {
-    const H = [0, ...FILE_PARTS.map((p) => (p && hot.includes(p) ? 1 : 0))];
-    const W = [0, ...FILE_PARTS.map((p) => (p && warm.includes(p) ? 1 : 0))];
-    const out = b.at.array as Uint8Array;
-    for (let i = 0; i < out.length / 2; i++) {
-      for (const [o, on] of [[0, H], [1, W]] as const) {
-        let all = 0;
-        let top = 0;
-        for (let k = 0; k < 3; k++) {
-          const v = on[b.part[i * 3 + k]] * b.share[i * 3 + k];
-          all += v;
-          top = Math.max(top, v);
-        }
-        out[i * 2 + o] = Math.min(255, all * 0.35 + top * 0.65);
-      }
-    }
+    paintHeat(b.at.array as Uint8Array, b.part, b.share, hot, warm);
     b.at.needsUpdate = true;
   };
 
@@ -159,33 +96,12 @@ export function buildBody(T: Three, canvas: HTMLCanvasElement, opts: { still: ()
     async load(f) {
       want = f;
       if (!bodies.has(f)) {
-        const buf = await bodyFile(f);
+        const buf = await bodyFile(`${f}-v1`);
         if (gone) return;
         if (!bodies.has(f)) {
-          const n = new DataView(buf).getUint32(0, true);
-          const h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as { v: number; t: number; lo: number[]; hi: number[] };
-          let o = 4 + n;
-          const q = new Uint16Array(buf, o, h.v * 3);
-          const pos = new Float32Array(h.v * 3);
-          for (let i = 0; i < pos.length; i++) pos[i] = h.lo[i % 3] + (q[i] / 65535) * (h.hi[i % 3] - h.lo[i % 3]);
-          o += Math.ceil((h.v * 6) / 4) * 4;
-          const tri = new Uint16Array(buf, o, h.t * 3);
-          o += h.t * 6;
-          const i8 = (size: number) => {
-            const a = new T.BufferAttribute(new Int8Array(buf, o, h.v * size), size, true);
-            o += h.v * size;
-            return a;
-          };
-          const g = new T.BufferGeometry();
-          g.setAttribute("position", new T.BufferAttribute(pos, 3));
-          g.setAttribute("normal", i8(3));
-          g.setAttribute("soft", i8(3));
-          g.setAttribute("cav", i8(1));
-          const at = new T.BufferAttribute(new Uint8Array(h.v * 2), 2, true);
-          g.setAttribute("heat", at);
-          g.setIndex(new T.BufferAttribute(tri, 1));
-          const mesh = new T.Mesh(g, mat);
-          const b: Loaded = { mesh, at, part: new Uint8Array(buf, o, h.v * 3), share: new Uint8Array(buf, o + h.v * 3, h.v * 3) };
+          const { geometry, at, part, share } = readBody(T, buf);
+          const mesh = new T.Mesh(geometry, mat);
+          const b: Loaded = { mesh, at, part, share };
           bodies.set(f, b);
           scene.add(mesh);
         }

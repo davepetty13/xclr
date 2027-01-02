@@ -27,6 +27,6 @@ export async function saveFigure(figure: Figure): Promise<{ ok: true } | { ok: f
     return { ok: false, error: FAILED };
   }
   revalidatePath("/profile");
-  revalidatePath("/workout/progress");
+  revalidatePath("/workout", "layout");
   return { ok: true };
 }

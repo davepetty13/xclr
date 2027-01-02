@@ -37,7 +37,9 @@ export type Rig = {
   dispose: () => void;
 };
 
-export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig {
+// With `glass` the 3D body does the move and only the kit is drawn here, in colours
+// for its black stage (the same in both looks).
+export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D, glass?: THREE_NS.Object3D): Rig {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
@@ -61,14 +63,15 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   const body = m(new T.MeshStandardMaterial({ color: cssColor("--figure", "#2a3a31"), roughness: 0.62 }));
   const limb = m(new T.MeshStandardMaterial({ color: cssColor("--figure-limb", "#3d5045"), roughness: 0.62 }));
   limb.color.lerp(new T.Color(cssColor("--figure-far", "#7d8a81")), 0.5); // limbs stand out from the body
-  const kitL = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit", "#d3d4cd"), roughness: 0.85 }));
-  const kitD = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit-dark", "#9fa59d"), roughness: 0.8 }));
-  const pad = m(new T.MeshStandardMaterial({ color: cssColor("--figure-far", "#7d8a81"), roughness: 0.9 }));
-  const prop = m(new T.MeshStandardMaterial({ color: cssColor("--figure-prop", "#e0603a"), roughness: 0.5 }));
-  const steel = m(new T.MeshStandardMaterial({ color: cssColor("--figure-steel", "#6b716d"), roughness: 0.35, metalness: 0.6 }));
-  const wall = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit", "#d3d4cd"), roughness: 0.9, transparent: true, opacity: 0.28, depthWrite: false }));
+  const kit = (name: string, fallback: string, dark: string) => (glass ? dark : cssColor(name, fallback));
+  const kitL = m(new T.MeshStandardMaterial({ color: kit("--figure-kit", "#d3d4cd", "#56645d"), roughness: 0.85 }));
+  const kitD = m(new T.MeshStandardMaterial({ color: kit("--figure-kit-dark", "#9fa59d", "#3d4843"), roughness: 0.8 }));
+  const pad = m(new T.MeshStandardMaterial({ color: kit("--figure-far", "#7d8a81", "#4a5650"), roughness: 0.9 }));
+  const prop = m(new T.MeshStandardMaterial({ color: kit("--figure-prop", "#e0603a", "#8b978f"), roughness: 0.5 }));
+  const steel = m(new T.MeshStandardMaterial({ color: kit("--figure-steel", "#6b716d", "#c9d0cd"), roughness: 0.35, metalness: glass ? 0.2 : 0.6 }));
+  const wall = m(new T.MeshStandardMaterial({ color: kit("--figure-kit", "#d3d4cd", "#8b978f"), roughness: 0.9, transparent: true, opacity: 0.28, depthWrite: false }));
   // plates are see-through so they never hide the lifter from the side
-  const plate = m(new T.MeshStandardMaterial({ color: cssColor("--figure-prop", "#e0603a"), roughness: 0.6, transparent: true, opacity: 0.42, depthWrite: false }));
+  const plate = m(new T.MeshStandardMaterial({ color: kit("--figure-prop", "#e0603a", "#7d8983"), roughness: 0.6, transparent: true, opacity: 0.42, depthWrite: false }));
   const glow = m(new T.MeshBasicMaterial({ color: cssColor("--figure-prop", "#e0603a"), transparent: true, opacity: 0.38, depthWrite: false }));
 
   const floor = new T.Mesh(g(new T.CircleGeometry(1.8, 48)), m(new T.ShadowMaterial({ opacity: 0.16 })));
@@ -128,6 +131,15 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
   const feet = [mesh(unitBox, body), mesh(unitBox, body)];
   const glows = Array.from({ length: 12 }, () => mesh(unitSph, glow, false));
   glows.forEach((x) => (x.renderOrder = 2));
+  if (glass) {
+    for (const x of [torso, pelvis, neck, head, ...segs, ...joints, ...feet, ...glows]) scene.remove(x);
+    scene.add(glass);
+    // A faint floor: a shadow can't show on black.
+    const disc = new T.Mesh(g(new T.CircleGeometry(1.15, 64)), m(new T.MeshBasicMaterial({ color: "#0d1411" })));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = -0.002;
+    scene.add(disc);
+  }
 
   // ---- kit (static)
   for (const k of move.kit ?? []) {
@@ -141,7 +153,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
       b.scale.set(k.size?.[0] ?? 0.7, 0.015, k.size?.[1] ?? 1.8);
       b.position.set(k.at[0], 0.008, k.at[2]);
     } else if (k.k === "cable" && k.tower) {
-      const tMat = m(new T.MeshStandardMaterial({ color: cssColor("--figure-kit-dark", "#9fa59d"), roughness: 0.8, transparent: true }));
+      const tMat = m(new T.MeshStandardMaterial({ color: kit("--figure-kit-dark", "#9fa59d", "#3d4843"), roughness: 0.8, transparent: true }));
       const t = mesh(unitBox, tMat);
       const h = Math.max(2.1, k.from[1] + 0.15);
       t.scale.set(0.16, h, 0.16);
@@ -193,7 +205,7 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     dbs.push(grp);
   }
 
-  const pose = (s: Solved) => {
+  const figure = (s: Solved) => {
     // torso: one smooth shape along the spine curve (the back can round or arch)
     const pos = torsoGeo.attributes.position as THREE_NS.BufferAttribute;
     for (let r = 0; r < RINGS; r++) {
@@ -211,16 +223,6 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
     }
     pos.needsUpdate = true;
     torsoGeo.computeVertexNormals();
-    // a cable tower between you and the figure turns see-through
-    for (const t of towers) {
-      const c = camera.position;
-      const nearer = Math.hypot(t.x - c.x, t.z - c.z) < Math.hypot(s.hip[0] - c.x, s.hip[2] - c.z);
-      const la = Math.atan2(t.x - c.x, t.z - c.z) - Math.atan2(s.hip[0] - c.x, s.hip[2] - c.z);
-      const off = Math.abs(Math.atan2(Math.sin(la), Math.cos(la)));
-      t.mat.opacity = nearer && off < 0.1 ? 0.12 : 1;
-      t.mat.depthWrite = t.mat.opacity === 1;
-      t.mesh.castShadow = t.mat.opacity === 1;
-    }
     pelvis.position.set(s.hip[0], s.hip[1], s.hip[2]);
     basis(pelvis, s);
     pelvis.scale.set(0.16, 0.11, 0.115);
@@ -272,6 +274,20 @@ export function buildRig(T: Three, canvas: HTMLCanvasElement, move: Move3D): Rig
         gl.scale.setScalar(p.r);
       }
     });
+  };
+
+  const pose = (s: Solved) => {
+    if (!glass) figure(s);
+    // a cable tower between you and the figure turns see-through
+    for (const t of towers) {
+      const c = camera.position;
+      const nearer = Math.hypot(t.x - c.x, t.z - c.z) < Math.hypot(s.hip[0] - c.x, s.hip[2] - c.z);
+      const la = Math.atan2(t.x - c.x, t.z - c.z) - Math.atan2(s.hip[0] - c.x, s.hip[2] - c.z);
+      const off = Math.abs(Math.atan2(Math.sin(la), Math.cos(la)));
+      t.mat.opacity = nearer && off < 0.1 ? 0.12 : 1;
+      t.mat.depthWrite = t.mat.opacity === 1;
+      t.mesh.castShadow = t.mat.opacity === 1;
+    }
     // weights
     if (move.kb && dbs[0]) {
       const h: V = [(s.hands[0][0] + s.hands[1][0]) / 2, (s.hands[0][1] + s.hands[1][1]) / 2, (s.hands[0][2] + s.hands[1][2]) / 2];

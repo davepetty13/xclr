@@ -1,13 +1,22 @@
 "use client";
 
-// The 3D exercise figure (v3.22). three.js loads only when a demo opens (its
-// own chunk, ~150 KB gzipped, cached after). The figure is posed every frame
-// from lib/motion3d — no video, no images, no network beyond that one script.
+// The 3D exercise demos. three.js and the body load only when a demo opens (and
+// stay on the phone after). The glass body plays poses made ahead of time; if it
+// can't load, the plain figure from lib/motion3d does the same move.
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { frameAt, framing, isQuick, solveKey, type Move3D, type Phase } from "@/lib/motion3d/solve";
 import { buildRig, type Rig } from "@/lib/motion3d/scene";
+import { loadMover, type Mover } from "@/lib/body3d/mover";
+import type { Figure } from "@/lib/figure";
 
+// Which 3D body the demos use ("Your 3D body"). None picked: the plain figure.
+const FigureContext = createContext<Figure | null>(null);
+export function FigureProvider({ figure, children }: { figure: Figure | null; children: ReactNode }) {
+  return <FigureContext.Provider value={figure}>{children}</FigureContext.Provider>;
+}
+
+const BODY_WAIT_MS = 9000;
 export type CamView = "front" | "angle" | "side" | "back";
 const YAW: Record<CamView, number> = { front: 0, angle: 0.7, side: Math.PI / 2, back: Math.PI };
 
@@ -34,6 +43,7 @@ export function Exercise3D({
   clockKey = 0,
   onPhase,
   onUnavailable,
+  onReady,
   showHud = true,
   initialView,
   keepClock = false,
@@ -43,10 +53,13 @@ export function Exercise3D({
   clockKey?: number;
   onPhase?: (phase: Phase, rep: number) => void;
   onUnavailable?: () => void;
+  onReady?: () => void; // the figure is drawn
   showHud?: boolean;
   initialView?: CamView;
   keepClock?: boolean; // follow-along: keep time (and count reps) even when motion is reduced
 }) {
+  const figure = useContext(FigureContext);
+  const [glass, setGlass] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<CamView | null>(initialView ?? move.view);
@@ -64,6 +77,8 @@ export function Exercise3D({
   reducedRef.current = reduced && !playAnyway;
   pausedRef.current = paused || (!keepClock && reduced && !playAnyway);
   const sigReset = useRef(false);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   const onPhaseRef = useRef(onPhase);
   onPhaseRef.current = onPhase;
 
@@ -96,6 +111,7 @@ export function Exercise3D({
     let disposed = false;
     let raf = 0;
     let rig: Rig | null = null;
+    let body: Mover | null = null;
     let lastSig = "";
     let io: IntersectionObserver | null = null;
     let ro: ResizeObserver | null = null;
@@ -114,11 +130,28 @@ export function Exercise3D({
     };
     const up = () => (dragging = false);
 
+    setReady(false);
+    setHud(null);
+    const canUnpack = typeof DecompressionStream !== "undefined";
     import("three")
-      .then((T) => {
-        if (disposed) return;
+      .then(async (T) => {
+        let late = false;
+        const b =
+          figure && canUnpack
+            ? await Promise.race([
+                loadMover(T, figure, move).then(
+                  (x) => (late ? (x.dispose(), null) : x),
+                  () => null
+                ),
+                // Weak signal: show the plain figure now. The body keeps downloading for next time.
+                new Promise<null>((r) => setTimeout(() => ((late = true), r(null)), BODY_WAIT_MS)),
+              ])
+            : null;
+        if (disposed) return b?.dispose();
+        body = b;
+        setGlass(!!b);
         try {
-          rig = buildRig(T, canvas, move);
+          rig = buildRig(T, canvas, move, b?.root);
         } catch {
           onUnavailable?.();
           return;
@@ -142,7 +175,9 @@ export function Exercise3D({
         canvas.addEventListener("pointermove", moveP);
         canvas.addEventListener("pointerup", up);
         canvas.addEventListener("pointercancel", up);
-        const { look, dist } = framing(move);
+        const { look: aim, dist: away } = framing(move);
+        const look: [number, number, number] = b ? [aim[0], aim[1] + 0.02, aim[2]] : aim; // this body is a little taller
+        const dist = b ? away * 1.06 : away;
         state.current.last = performance.now();
         // A still frame for reduced motion: the middle of the first phase's move.
         const firstMove = move.tempo.findIndex((p, i) => p.to !== (i === 0 ? move.tempo[move.tempo.length - 1]?.to : move.tempo[i - 1].to));
@@ -157,7 +192,8 @@ export function Exercise3D({
           // Reduced motion (until Play): a still from the middle of the move.
           // The clock drives phases/reps; reduced motion only freezes what's drawn.
           const f = frameAt(move, st.elapsed);
-          r.pose(solveKey(reducedRef.current ? frameAt(move, stillMs).key : f.key));
+          const shown = reducedRef.current ? frameAt(move, stillMs) : f;
+          r.pose(body ? body.pose(shown.pos) : solveKey(shown.key));
           st.yaw += (st.target - st.yaw) * 0.12;
           r.camera.position.set(look[0] + Math.sin(st.yaw) * dist, look[1] + 0.4, look[2] + Math.cos(st.yaw) * dist);
           r.camera.lookAt(look[0], look[1], look[2]);
@@ -175,6 +211,7 @@ export function Exercise3D({
         };
         raf = requestAnimationFrame(tick);
         setReady(true);
+        onReadyRef.current?.();
       })
       .catch(() => onUnavailable?.());
 
@@ -188,38 +225,40 @@ export function Exercise3D({
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       rig?.dispose();
+      body?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [move]);
+  }, [move, figure]);
 
+  const dark = figure != null && (glass || !ready); // the glass body needs black, in both looks
   const stopped = paused || (reduced && !playAnyway);
   return (
     <div className="flex flex-col gap-2">
       <div
         ref={boxRef}
-        className="relative overflow-hidden rounded-tile"
-        style={{ background: "radial-gradient(70% 70% at 50% 35%, var(--figure-stage-top) 0, var(--figure-stage) 100%)" }}
+        className={`relative overflow-hidden rounded-tile ${dark ? "glass-stage" : ""}`}
+        style={dark ? undefined : { background: "radial-gradient(70% 70% at 50% 35%, var(--figure-stage-top) 0, var(--figure-stage) 100%)" }}
       >
         <canvas
-          key={move.key}
+          key={`${move.key}-${figure}`}
           ref={canvasRef}
           className="block aspect-[4/3] w-full touch-pan-y"
           role="img"
           aria-label={`${move.name}, 3D demo. Drag sideways to turn it.`}
         />
-        {!ready ? <p className="absolute inset-0 grid place-items-center text-xs font-semibold text-muted">Loading the figure…</p> : null}
+        {!ready ? <p className={`absolute inset-0 grid place-items-center text-xs font-semibold ${dark ? "text-night-muted" : "text-muted"}`}>Loading the figure…</p> : null}
         {showHud && hud ? (
-          <div className="pointer-events-none absolute left-3 top-2.5 font-display text-xl font-extrabold tracking-[-0.01em] text-ink" aria-hidden="true">
+          <div className={`pointer-events-none absolute left-3 top-2.5 font-display text-xl font-extrabold tracking-[-0.01em] ${dark ? "text-night-text" : "text-ink"}`} aria-hidden="true">
             {hud.label}
           </div>
         ) : null}
-        {reduced && !playAnyway ? (
+        {reduced && !keepClock ? (
           <button
             type="button"
-            onClick={() => setPlayAnyway(true)}
-            className="absolute bottom-2 right-2 min-h-[44px] rounded-control bg-card px-3 text-xs font-bold text-ink "
+            onClick={() => setPlayAnyway((x) => !x)}
+            className="absolute bottom-2 right-2 min-h-[44px] rounded-control border border-control-border bg-card px-3 text-xs font-bold text-ink"
           >
-            <span aria-hidden="true">▶ </span>Play move
+            {playAnyway ? "Pause move" : <><span aria-hidden="true">▶ </span>Play move</>}
           </button>
         ) : null}
       </div>
@@ -231,7 +270,7 @@ export function Exercise3D({
             aria-pressed={view === v}
             aria-label={v === "angle" ? "Three-quarter view" : undefined}
             onClick={() => setView(v)}
-            className={`min-h-[44px] rounded-control px-3 text-sm font-bold ${view === v ? "bg-ink text-paper" : "bg-segment text-ink"}`}
+            className={`min-h-[44px] min-w-[44px] rounded-control px-3 text-sm font-bold ${view === v ? "bg-ink text-paper" : "bg-segment text-ink"}`}
           >
             {v === "front" ? "Front" : v === "angle" ? "¾" : v === "side" ? "Side" : "Back"}
           </button>
