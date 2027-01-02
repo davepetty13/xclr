@@ -5,7 +5,7 @@ import { matchMove3D } from "@/lib/motion3d/moves";
 import type { Muscle } from "@/lib/motion3d/solve";
 import { PARTS, type MuscleWeek, type Part } from "@/lib/muscle-parts";
 
-const TO_PART: Record<Muscle, Part> = {
+export const TO_PART: Record<Muscle, Part> = {
   delts: "Shoulders", chest: "Chest", lats: "Back", upperback: "Back", biceps: "Biceps", triceps: "Triceps",
   core: "Core", glutes: "Glutes", quads: "Quads", hams: "Hamstrings", calves: "Calves",
 };

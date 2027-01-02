@@ -2,6 +2,8 @@
 // (or the day's rings), and one short line per exercise. Made to sit on a photo
 // without hiding it; also draws on the dark and paper backgrounds. Same rules
 // as lib/share-cards.ts: drawn on the phone, only real numbers, no upload.
+import { PICTURE_SHAPE, type BodyPicture } from "@/lib/body3d/picture";
+import type { Part } from "@/lib/muscle-parts";
 import { CARD_H, CARD_W, CLEAN_DARK, CLEAN_PAPER, CLEAN_SHADE, MARK_EMBER, MARK_GREEN, MARK_SQUARE, type CleanTheme } from "@/lib/share-card-theme";
 
 export type CleanLayout = "list" | "big" | "small";
@@ -13,7 +15,7 @@ export type CleanCard = {
   big: { value: string; label: string } | null;
   rows: { lead: string; text: string; value: string | null }[]; // "4×" + name + best set, or "Protein" + "96 g"
   kind: "workout" | "day";
-  muscles: string[];
+  muscles: Part[];
   rings: { pct: number; color: "green" | "amber" | "ember" }[];
 };
 export type CleanOptions = {
@@ -24,6 +26,7 @@ export type CleanOptions = {
   photo: boolean;
   paper: boolean;
   fonts: { display: string; sans: string };
+  body: BodyPicture | null; // the 3D body; null = the plain figure
 };
 
 type Ctx = CanvasRenderingContext2D;
@@ -76,15 +79,15 @@ function mark(c: Ctx, x: number, y: number, s: number) {
   c.restore();
 }
 
-// One small body from simple shapes, 100 × 196 units. Trained muscles light up.
+// Backup for the 3D body: one small figure from simple shapes, 100 × 196 units.
 type Pt = [number, number] | [number, number, number, number];
-function body(c: Ctx, x: number, y: number, h: number, back: boolean, on: Set<string>, t: CleanTheme) {
+function body(c: Ctx, x: number, y: number, h: number, back: boolean, on: Set<Part>, t: CleanTheme) {
   const k = h / 196;
   c.save();
   c.translate(x, y);
   c.scale(k, k);
-  const col = (n: string) => (c.fillStyle = on.has(n) ? t.hot : t.body);
-  const oval = (n: string, dx: number, cy: number, rx: number, ry: number, a = 0) => {
+  const col = (n: Part | "") => (c.fillStyle = n && on.has(n) ? t.hot : t.body);
+  const oval = (n: Part | "", dx: number, cy: number, rx: number, ry: number, a = 0) => {
     col(n);
     for (const m of [1, -1]) {
       c.beginPath();
@@ -92,7 +95,7 @@ function body(c: Ctx, x: number, y: number, h: number, back: boolean, on: Set<st
       c.fill();
     }
   };
-  const shape = (n: string, pts: Pt[]) => {
+  const shape = (n: Part | "", pts: Pt[]) => {
     col(n);
     for (const m of [1, -1]) {
       c.beginPath();
@@ -109,25 +112,25 @@ function body(c: Ctx, x: number, y: number, h: number, back: boolean, on: Set<st
   c.beginPath();
   c.ellipse(50, 13, 8.5, 10.5, 0, 0, Math.PI * 2);
   c.fill();
-  oval("delts", 24.5, 42, 8.6, 9.4, 0.3);
-  oval(back ? "triceps" : "biceps", 28.5, 62, 5.6, 11.5, 0.16);
+  oval("Shoulders", 24.5, 42, 8.6, 9.4, 0.3);
+  oval(back ? "Triceps" : "Biceps", 28.5, 62, 5.6, 11.5, 0.16);
   oval("", 32.5, 86, 4.6, 12.5, 0.12);
   if (back) {
-    shape("upperback", [[1, 25], [6, 26], [16, 34], [12, 44], [1, 60]]);
-    shape("lats", [[14, 46], [21, 46], [23, 58, 16, 76], [1, 86], [1, 63]]);
+    shape("Back", [[1, 25], [6, 26], [16, 34], [12, 44], [1, 60]]);
+    shape("Back", [[14, 46], [21, 46], [23, 58, 16, 76], [1, 86], [1, 63]]);
     shape("", [[1, 89], [15, 80], [17, 92], [1, 96]]);
-    oval("glutes", 9.5, 104, 9, 9.5);
-    oval("hams", 11, 133, 8.2, 19, 0.04);
+    oval("Glutes", 9.5, 104, 9, 9.5);
+    oval("Hamstrings", 11, 133, 8.2, 19, 0.04);
   } else {
     shape("", [[1, 25], [5, 26], [15, 33], [1, 35]]);
-    shape("chest", [[1, 38], [15, 36], [20, 40, 19, 51], [10, 60, 1, 55]]);
-    col("core");
+    shape("Chest", [[1, 38], [15, 36], [20, 40, 19, 51], [10, 60, 1, 55]]);
+    col("Core");
     for (const row of [60, 70, 80]) for (const cx of [40.6, 51]) rr(c, cx, row, 8.4, 8.4, 2.4);
-    shape("core", [[11.5, 62], [19, 56], [19, 74, 16, 90], [11.5, 88]]);
+    shape("Core", [[11.5, 62], [19, 56], [19, 74, 16, 90], [11.5, 88]]);
     shape("", [[1, 92], [16, 93], [17, 102], [1, 108]]);
-    oval("quads", 10.5, 128, 8.8, 23, 0.05);
+    oval("Quads", 10.5, 128, 8.8, 23, 0.05);
   }
-  oval(back ? "calves" : "", 12, 171, 6, 17, 0.02);
+  oval(back ? "Calves" : "", 12, 171, 6, 17, 0.02);
   c.restore();
 }
 
@@ -207,7 +210,26 @@ export function drawClean(c: Ctx, d: CleanCard, o: CleanOptions) {
     tx = X + c.measureText(d.big.value).width + 26;
   } else if (d.kind === "workout") {
     // Nothing recognised → no figure, rather than a body with nothing lit.
-    if (d.muscles.length) {
+    if (d.muscles.length && o.body) {
+      const h = 224; // taller than the words beside it, so the muscles can be read
+      const w = h * PICTURE_SHAPE;
+      c.imageSmoothingQuality = "high";
+      const both = () => {
+        c.drawImage(o.body!.front, X - 30, y - 36, w, h);
+        c.drawImage(o.body!.back, X - 30 + w * 0.94, y - 36, w, h);
+      };
+      both();
+      if (!o.paper) {
+        // A second pass of light only: the glowing edge has to read at this size.
+        c.save();
+        c.shadowColor = "transparent";
+        c.globalCompositeOperation = "lighter";
+        c.globalAlpha = 0.2;
+        both();
+        c.restore();
+      }
+      tx = X + 246;
+    } else if (d.muscles.length) {
       const on = new Set(d.muscles);
       body(c, X - 14, y, HEAD, false, on, t);
       body(c, X + 68, y, HEAD, true, on, t);

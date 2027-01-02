@@ -26,6 +26,9 @@ import {
   SKIP_EDGE,
   type CardTheme,
 } from "@/lib/share-card-theme";
+import type { BodyPicture } from "@/lib/body3d/picture";
+import type { Figure } from "@/lib/figure";
+import type { Part } from "@/lib/muscle-parts";
 import { drawClean, type CleanCard, type CleanLayout, type CleanPos } from "@/lib/clean-card";
 
 // ── Data shapes (plain, serialisable: server → client) ──────────────────────
@@ -75,7 +78,7 @@ export type SessionLift = {
   value: string; // best set: "62.5 kg × 8"
   volume: number; // kg moved (real external load only)
   sets: number;
-  muscles: string[]; // main muscles of a move we know; [] = not recognised
+  muscles: Part[]; // main muscles of a move we know; [] = not recognised
   pr: boolean;
 };
 
@@ -97,6 +100,7 @@ export type SessionCardData = {
   compare: Record<CompareTo, SessionCompare | null>; // null = no earlier session to compare
   prNames: string[];
   note: string | null; // only drawn when "Session notes" is on
+  figure: Figure | null; // "Your 3D body"; none picked = the plain figure
   name: string; // "Upper A", the clean card's title until you type one
   day: string; // "Dec 26"
 };
@@ -155,7 +159,7 @@ export type DrawOptions = {
   compareTo: CompareTo;
   view?: PhotoView; // where the photo sits (drag + size)
   title?: string; // your own name on the card (every kind); empty = the real one
-  clean?: { layout: CleanLayout; pos: CleanPos; title: string; gym: string | null; numbers: boolean } | null;
+  clean?: { layout: CleanLayout; pos: CleanPos; title: string; gym: string | null; numbers: boolean; body: BodyPicture | null } | null;
 };
 
 // Photo position: zoom 1 = just covers the card; x / y in card pixels.
@@ -1309,6 +1313,7 @@ export function drawCard(ctx: Ctx, kind: CardKind, bundle: ShareBundle, o: DrawO
       pos: o.clean.pos,
       gym: o.clean.gym,
       numbers: o.clean.numbers,
+      body: o.clean.body,
       photo: o.background === "photo",
       paper: o.background === "paper",
       fonts: o.fonts,

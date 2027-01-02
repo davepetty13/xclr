@@ -21,6 +21,7 @@ import {
   type ShowMode,
 } from "@/lib/share-cards";
 import { CARD_H, CARD_W } from "@/lib/share-card-theme";
+import { bodyPicture, type BodyPicture } from "@/lib/body3d/picture";
 import type { CleanLayout, CleanPos } from "@/lib/clean-card";
 
 // Share sheet (v3.8, ShareSheetV2 mock). The card is drawn right here on the
@@ -290,6 +291,23 @@ export function ShareSheet({
   const cleanKind = tab === "session" || tab === "day";
   const clean = cleanKind && layout !== "stats";
 
+  // The lit-up 3D body for the workout card. Drawn once per sheet; until it is
+  // in (or has failed), Share waits, so a card never goes out half made.
+  const done = bundle.session;
+  const wantBody = tab === "session" && (layout === "list" || layout === "small") && !!done?.figure && done.lifts.some((l) => l.muscles.length);
+  const [body, setBody] = useState<BodyPicture | null | undefined>(undefined);
+  useEffect(() => {
+    if (!wantBody || body !== undefined || !done?.figure) return;
+    let alive = true;
+    void bodyPicture(done.figure, Array.from(new Set(done.lifts.flatMap((l) => l.muscles)))).then((b) => {
+      if (alive) setBody(b);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [wantBody, body, done]);
+  const bodyLoading = wantBody && body === undefined;
+
   // Draw the card, then pre-make the picture so "Share" can call navigator.share
   // straight from the tap (iPhone needs that).
   useEffect(() => {
@@ -300,6 +318,7 @@ export function ShareSheet({
     const gen = ++drawGen.current;
     setReady(false);
     fileRef.current = null;
+    if (bodyLoading) return;
     drawCard(ctx, tab, bundle, {
       background,
       photo,
@@ -319,6 +338,7 @@ export function ShareSheet({
               title: title.trim(),
               gym: prefs.showGym ? prefs.gym.trim() || null : null,
               numbers: tab === "session" && prefs.numbers,
+              body: body ?? null,
             }
           : null,
     });
@@ -337,7 +357,7 @@ export function ShareSheet({
       });
     }, 180);
     return () => window.clearTimeout(wait);
-  }, [tab, background, photo, view, title, showNotes, showWeight, prefs, layout, cleanKind, fonts, bundle, mounted]);
+  }, [tab, background, photo, view, title, showNotes, showWeight, prefs, layout, cleanKind, fonts, bundle, mounted, body, bodyLoading]);
 
   // Drag the photo under the words. Finger distance → card pixels.
   const movable = background === "photo" && !!photo;
@@ -509,6 +529,7 @@ export function ShareSheet({
                 setView((v) => clampView(photo, { ...v, x: v.x + d[0], y: v.y + d[1] }));
               }}
             />
+            {bodyLoading ? <p role="status" className="absolute inset-0 grid place-items-center bg-segment text-xs font-semibold text-muted">Making your card…</p> : null}
             {!fonts ? (
               <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-muted">
                 Drawing…

@@ -21,7 +21,9 @@ import type {
 
 import { splitDayLabel, withoutLeftOut } from "@/lib/day-name";
 import { loadWeekLabels, type WeekLabel } from "@/lib/day-labels";
+import { toFigure, type Figure } from "@/lib/figure";
 import { matchMove3D } from "@/lib/motion3d/moves";
+import { TO_PART } from "@/lib/muscle-week";
 
 // Builds share-card data from the user's own rows (every query filtered by
 // user_id, on top of RLS). Never invents a number: a field with no data is
@@ -57,6 +59,7 @@ export type ShareContext = {
   sessions: Map<string, SessionRow>;
   sets: SetRow[];
   setsBySession: Map<string, SetRow[]>;
+  figure: Figure | null; // "Your 3D body"
   names: Map<string, string>;
   groups: Map<string, MuscleGroup>;
   goalLabel: string | null; // profiles.primary_goal in plain words ("Lose fat")
@@ -301,7 +304,7 @@ function findPRs(sets: SetRow[], inside: (s: SetRow) => boolean, cutoffISO: stri
 export async function loadShareContext(supabase: Supa, userId: string): Promise<ShareContext> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("timezone, day_end_mode, day_end_hour, weight_unit, primary_goal")
+    .select("timezone, day_end_mode, day_end_hour, weight_unit, primary_goal, sex, coach_persona")
     .eq("id", userId)
     .maybeSingle();
   const tz = await clockFromProfile(profile, supabase, userId);
@@ -382,6 +385,7 @@ export async function loadShareContext(supabase: Supa, userId: string): Promise<
     names,
     groups,
     goalLabel,
+    figure: toFigure(profile?.coach_persona, profile?.sex),
     days,
     weekLabel,
     week: null,
@@ -506,7 +510,7 @@ function sessionCard(ctx: ShareContext, sess: SessionRow): { card: SessionCardDa
       volume: volumeOf(own),
       sets: own.length,
       // The first two are the ones a move is for; helpers would light up everything.
-      muscles: matchMove3D(ctx.names.get(exId) ?? "")?.move.muscles.slice(0, 2) ?? [],
+      muscles: matchMove3D(ctx.names.get(exId) ?? "")?.move.muscles.slice(0, 2).map((m) => TO_PART[m]) ?? [],
       pr: prIds.has(exId),
     };
   });
@@ -524,6 +528,7 @@ function sessionCard(ctx: ShareContext, sess: SessionRow): { card: SessionCardDa
       week,
       stats,
       lifts,
+      figure: ctx.figure,
       firstLabel: sess.dayId ? "FIRST TIME" : "THIS SESSION",
       compare: {
         last: last ? compareWith(ctx, top, last.id) : null,
