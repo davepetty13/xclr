@@ -16,6 +16,7 @@ import { DeleteMyData } from "@/components/app/delete-my-data";
 import { TakeTourRow } from "@/components/app/tour-launchers";
 import { ProfilePhoto } from "@/components/app/profile-photo";
 import { LINE_LABEL, toLineMode } from "@/lib/coach-lines";
+import { FIGURE_LABEL, toFigure } from "@/lib/figure";
 import { loadAvatar } from "@/lib/avatar";
 
 // "You": the look, then everything from signup and the app's settings, each on
@@ -29,7 +30,7 @@ export default async function ProfilePage() {
     supabase
       .from("profiles")
       .select(
-        "display_name, height_cm, weight_unit, timezone, coach_persona, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
+        "display_name, height_cm, sex, weight_unit, timezone, coach_persona, day_end_mode, day_end_hour, primary_goal, goals, training_days_per_week, health_data_consent_at"
       )
       .eq("id", user.id)
       .single(),
@@ -40,6 +41,7 @@ export default async function ProfilePage() {
     loadAvatar(),
   ]);
   const lineMode = toLineMode(p?.coach_persona);
+  const figure = toFigure(p?.coach_persona, p?.sex);
   const owner = access?.role === "owner";
   // Delete: never for the owner (by id or row), and never when the access
   // lookup failed (getCurrentAccess throws → null) — fail closed.
@@ -98,6 +100,7 @@ export default async function ProfilePage() {
           <GroupTitle id="about-h">About you</GroupTitle>
           <div className="rows">
             <LinkRow href="/profile/body" title="Body" hint="Name, height, birthday" />
+            <LinkRow href="/profile/figure" title="Your 3D body" hint={`${figure ? FIGURE_LABEL[figure] : "Pick one"} · shown in your muscle map`} />
             <LinkRow
               href="/profile/goals"
               title="Goals"

@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getUserTz } from "@/lib/goal-change";
-import { localDate } from "@/lib/time";
+import { addDays, localDate, localDayStartISO, todayLocal } from "@/lib/time";
 import { epley1RM, orientSeries, type ProgressPoint } from "@/lib/training";
 import { loadUnitLabel, type LoadType } from "@/lib/program-schema";
 import { getCurrentUser } from "@/lib/session";
@@ -8,12 +8,55 @@ import {
   ProgressView,
   type ProgressExercise,
 } from "@/components/app/progress-view";
+import { MuscleMap } from "@/components/app/muscle-map";
+import { ProgressTabs } from "@/components/app/progress-tabs";
+import { muscleWeek, type LoggedSet } from "@/lib/muscle-week";
+import { toFigure } from "@/lib/figure";
+
+// The last 7 days, home sessions included. Null when the read failed, so a bad
+// connection never shows as "Not trained".
+async function loadMuscles(supabase: ReturnType<typeof createClient>, userId: string, tz: Awaited<ReturnType<typeof getUserTz>>) {
+  const today = todayLocal(tz);
+  const from = addDays(today, -6);
+  const [sessions, prof] = await Promise.all([
+    supabase.from("workout_sessions").select("id, performed_at").eq("user_id", userId).gte("performed_at", localDayStartISO(from, tz)),
+    supabase.from("profiles").select("coach_persona, sex").eq("id", userId).maybeSingle(),
+  ]);
+  const figure = toFigure(prof.data?.coach_persona, prof.data?.sex);
+  const fail = (what: string, message: string) => {
+    console.error(`[muscle map ${what}] ${message}`);
+    return { week: null, figure };
+  };
+  // Without the profile we'd ask "which body?" again, so stop there too.
+  if (prof.error) return fail("profile", prof.error.message);
+  if (sessions.error) return fail("sessions", sessions.error.message);
+  const dayOf = new Map((sessions.data ?? []).map((s) => [s.id as string, localDate(tz, new Date(s.performed_at as string))]));
+  if (!dayOf.size) return { week: muscleWeek([], from, today), figure };
+  const logs = await supabase
+    .from("set_logs")
+    .select("session_id, exercise_id, actual_reps, actual_load_type")
+    .eq("user_id", userId)
+    .in("session_id", Array.from(dayOf.keys()));
+  if (logs.error) return fail("sets", logs.error.message);
+  const ids = Array.from(new Set((logs.data ?? []).map((r) => r.exercise_id as string)));
+  const ex = ids.length ? await supabase.from("exercises").select("id, name, category").eq("user_id", userId).in("id", ids) : { data: [], error: null };
+  if (ex.error) return fail("exercises", ex.error.message);
+  const byId = new Map((ex.data ?? []).map((e) => [e.id as string, e]));
+  const sets: LoggedSet[] = [];
+  for (const r of logs.data ?? []) {
+    const e = byId.get(r.exercise_id as string);
+    const day = dayOf.get(r.session_id as string);
+    if (e && day) sets.push({ name: e.name as string, category: e.category as string | null, day, reps: r.actual_reps as number | null, type: r.actual_load_type as string | null });
+  }
+  return { week: muscleWeek(sets, from, today), figure };
+}
 
 export default async function WorkoutProgressPage() {
   const supabase = createClient();
   const user = await getCurrentUser();
   if (!user) return null;
   const tz = await getUserTz(supabase, user.id);
+  const muscles = loadMuscles(supabase, user.id, tz);
 
   const { data: setLogs } = await supabase
     .from("set_logs")
@@ -101,5 +144,11 @@ export default async function WorkoutProgressPage() {
 
   exercises.sort((a, b) => a.name.localeCompare(b.name));
 
-  return <ProgressView exercises={exercises} />;
+  const { week, figure } = await muscles;
+  return (
+    <ProgressTabs
+      muscles={week ? <MuscleMap week={week} figure={figure} /> : <p role="alert" className="text-base text-ink">Couldn&apos;t load your sets. Check your connection and open this again.</p>}
+      strength={<ProgressView exercises={exercises} />}
+    />
+  );
 }

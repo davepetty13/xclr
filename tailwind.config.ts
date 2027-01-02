@@ -48,6 +48,7 @@ const config: Config = {
           soft: "var(--night-soft)",
         },
         track: "var(--track)",
+        muscle: { today: "var(--muscle-today)", earlier: "var(--muscle-earlier)", none: "var(--muscle-none)" },
       },
       fontFamily: {
         // v3: Sora. `serif` kept as an alias so older classes still render Sora.

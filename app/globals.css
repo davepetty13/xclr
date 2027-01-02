@@ -59,6 +59,9 @@
   --figure-stage-top: #2a312d;
 
   /* same in both looks */
+  --muscle-today: #f9a04a; /* muscle map legend, close to the 3D glow */
+  --muscle-earlier: #b84a1c;
+  --muscle-none: #0d1411;
   --radius-card: 28px;
   --radius-tile: 20px;
   --radius-chip: 14px;
@@ -500,6 +503,30 @@ body {
   .rows > :first-child.row,
   .rows > :first-child > .row {
     border-top: 0;
+  }
+
+  /* The 3D body: straight on the black page, edge to edge. In the light look,
+     where a near-black body needs it, a black rounded panel. */
+  .body-stage {
+    position: relative;
+    height: min(50vh, 440px);
+    min-height: 320px;
+    margin: 0 -22px;
+    touch-action: pan-y;
+  }
+  :root[data-theme="light"] .body-stage {
+    margin: 0;
+    overflow: hidden;
+    border-radius: var(--radius-tile);
+    background: var(--night);
+  }
+  @media (prefers-color-scheme: light) {
+    :root[data-theme="auto"] .body-stage {
+      margin: 0;
+      overflow: hidden;
+      border-radius: var(--radius-tile);
+      background: var(--night);
+    }
   }
 
   /* Small status marks. */

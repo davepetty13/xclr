@@ -112,7 +112,7 @@ export const config = {
   matcher: [
     // Icons, the link-preview poster, the web-app manifest and the service worker must load without a
     // session (iPhone fetches them on its own, signed out), so they skip the
-    // sign-in check. So do the rep counter's tracker files (public library files).
-    "/((?!_next/static|_next/image|favicon.ico|apple-icon|icon|apple-touch-icon|opengraph-image|twitter-image|manifest.webmanifest|sw.js|pose/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // sign-in check. So do the rep counter's tracker files and the 3D body (public library files).
+    "/((?!_next/static|_next/image|favicon.ico|apple-icon|icon|apple-touch-icon|opengraph-image|twitter-image|manifest.webmanifest|sw.js|pose/|body/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
