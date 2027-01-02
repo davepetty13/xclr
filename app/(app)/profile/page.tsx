@@ -17,6 +17,7 @@ import { TakeTourRow } from "@/components/app/tour-launchers";
 import { ProfilePhoto } from "@/components/app/profile-photo";
 import { LINE_LABEL, toLineMode } from "@/lib/coach-lines";
 import { FIGURE_LABEL, toFigure } from "@/lib/figure";
+import { focusNames, toFocus } from "@/lib/focus";
 import { loadAvatar } from "@/lib/avatar";
 
 // "You": the look, then everything from signup and the app's settings, each on
@@ -113,6 +114,7 @@ export default async function ProfilePage() {
         <section aria-labelledby="coach-h">
           <GroupTitle id="coach-h">Your coach</GroupTitle>
           <div className="rows">
+            <LinkRow href="/profile/focus" title="Focus areas" hint={focusNames(toFocus(p?.coach_persona)) || "None yet"} />
             <LinkRow href="/profile/notebook" title="Coach notebook" hint="Injuries, preferences, life" />
             <LinkRow href="/profile/health" title="Health and injuries" hint={healthHint} />
             <LinkRow href="/profile/coach-lines" title="Coach comments" hint={`After you log · ${LINE_LABEL[lineMode]}`} />

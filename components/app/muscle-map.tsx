@@ -3,10 +3,14 @@
 // Train → Progress → Muscles: what was trained in the last 7 days, on your 3D body.
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { saveFocus } from "@/app/(app)/profile/focus/actions";
 import { Body3D, type BodySide } from "@/components/app/body-3d";
 import { TurnSwitch, useFigure, type Turn } from "@/components/app/figure-form";
 import { FIGURES, FIGURE_LABEL, type Figure } from "@/lib/figure";
-import { dayWord, setsWord, type MuscleWeek, type Part } from "@/lib/muscle-parts";
+import { MAX_FOCUS, focusNames, restLine, savedLine } from "@/lib/focus";
+import type { FocusData } from "@/lib/focus-data";
+import { PARTS, dayWord, setsWord, type MuscleWeek, type Part } from "@/lib/muscle-parts";
 
 function Sets({ n }: { n: number }) {
   return (
@@ -17,7 +21,50 @@ function Sets({ n }: { n: number }) {
   );
 }
 
-export function MuscleMap({ week, figure: initial }: { week: MuscleWeek; figure: Figure | null }) {
+// "Focus on shoulders", under a muscle you zoomed in on.
+function FocusButton({ part, data, picked, onSaved }: { part: Part; data: FocusData; picked: Part[]; onSaved: (p: Part[]) => void }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const on = picked.includes(part);
+  const rest = data.resting.find((r) => r.part === part);
+  async function go() {
+    if (busy) return;
+    if (!on && picked.length >= MAX_FOCUS) {
+      setNote({ text: `Your focus is ${focusNames(picked).toLowerCase()}. Two at most, so take one off first.` });
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      const r = await saveFocus(PARTS.filter((x) => (x === part ? !on : picked.includes(x))));
+      if (r.ok) {
+        onSaved(r.parts);
+        setNote({ text: !on && rest ? `Saved. ${restLine(rest)}` : savedLine(r.parts, data.waiting) });
+        router.refresh();
+      } else setNote({ text: r.error, bad: true });
+    } catch {
+      setNote({ text: "That didn't go through. Check your connection and try again.", bad: true });
+    }
+    setBusy(false);
+  }
+  return (
+    <div className="flex flex-col gap-2 pt-3">
+      <button type="button" aria-disabled={busy} onClick={() => void go()} className="btn-secondary w-full">
+        {busy ? "Saving…" : `${on ? "Stop focusing on" : "Focus on"} ${part.toLowerCase()}`}
+      </button>
+      <p role="status" className={`text-sm ${note?.bad ? "font-semibold text-ember-text" : "text-ink"}`}>
+        {note?.text}
+      </p>
+    </div>
+  );
+}
+
+export function MuscleMap({ week, figure: initial, focus }: { week: MuscleWeek; figure: Figure | null; focus: FocusData | null }) {
+  const [picked, setPicked] = useState(focus?.picked ?? []);
+  const fromServer = focus?.picked.join() ?? "";
+  // Changed on another screen (You, or the coach chat): follow it.
+  useEffect(() => setPicked(fromServer ? (fromServer.split(",") as Part[]) : []), [fromServer]);
   const fig = useFigure(initial);
   const [part, setPart] = useState<Part | null>(null);
   const [facing, setFacing] = useState<BodySide>("front");
@@ -121,6 +168,8 @@ export function MuscleMap({ week, figure: initial }: { week: MuscleWeek; figure:
         </div>
       )}
 
+      {open && focus ? <FocusButton key={open.part} part={open.part} data={focus} picked={picked} onSaved={setPicked} /> : null}
+
       {fig.error ? (
         <p role="alert" className="pt-3 text-sm font-semibold text-ember-text">
           {fig.error}
@@ -164,7 +213,10 @@ export function MuscleMap({ week, figure: initial }: { week: MuscleWeek; figure:
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-base font-semibold text-ink">{w.part}</span>
-                <span className="block text-xs text-muted">{w.last ? dayWord(w.last, week.today) : "Not trained"}</span>
+                <span className="block text-xs text-muted">
+                  {w.last ? dayWord(w.last, week.today) : "Not trained"}
+                  {picked.includes(w.part) ? <span className="font-bold text-green"> · Your focus</span> : null}
+                </span>
               </span>
               <Sets n={w.sets} />
             </button>

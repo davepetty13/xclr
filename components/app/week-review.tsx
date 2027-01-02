@@ -7,7 +7,7 @@ import {
   generateWeeklyReview,
   applyProposal,
 } from "@/app/(app)/workout/actions";
-import { buildMyWeekPlan, updateInjury } from "@/app/(app)/workout/plan-actions";
+import { askCoachAgain, buildMyWeekPlan, updateInjury } from "@/app/(app)/workout/plan-actions";
 import { AVOID_OPTIONS, untilOptions } from "@/lib/injury";
 import type { PlanRecap } from "@/lib/weekly-plan";
 import { Orb } from "@/components/app/ui";
@@ -35,7 +35,10 @@ export type ReviewDay = {
   exercises: string[]; // "Easy walk (1×30 · 30 min)"; [] = rest
 };
 export type ReviewInjury = { id: string; label: string; until: string; avoid: string[] };
+// The focus this plan was made for. `by`: what each set change adds to that muscle.
+export type ReviewFocus = { changed: boolean; parts: { part: string; now: number; by: Record<string, number> }[] };
 export type PendingProposal = {
+  focus?: ReviewFocus | null;
   id: string;
   summary: string;
   items: ReviewItem[];
@@ -64,6 +67,31 @@ function SummaryBand({ summary }: { summary: ReviewSummary | null }) {
         { k: "Avg effort (RPE)", v: summary.avgRpe ?? "—" },
       ]}
     />
+  );
+}
+
+// "Shoulders 10 → 14 sets a week", following the boxes you tick.
+function FocusPanel({ focus, off }: { focus: ReviewFocus; off: Record<string, boolean> }) {
+  return (
+    <section aria-label="Your focus" className="panel flex flex-col gap-1 p-4">
+      <p className="text-sm font-bold text-green">Your focus</p>
+      {focus.parts.map((p) => {
+        const to = p.now + Object.entries(p.by).reduce((s, [id, n]) => s + (off[id] ? 0 : n), 0);
+        return (
+          <div key={p.part} className="flex items-baseline justify-between gap-3">
+            <p className="font-display text-lg font-bold tracking-[-0.01em] text-ink">{p.part}</p>
+            <p className="tnum shrink-0 font-display text-lg font-bold text-ink">
+              {to === p.now ? to : <>{p.now} <span aria-hidden="true">→</span><span className="sr-only">to</span> {to}</>}
+              <span className="font-sans text-xs font-normal text-muted"> sets a week</span>
+            </p>
+          </div>
+        );
+      })}
+      {focus.changed ? <p className="text-sm text-ink">You changed your focus after this plan was made. Tap Ask again to use it.</p> : null}
+      <Link href="/profile/focus" className="btn-text self-start text-sm">
+        Change focus
+      </Link>
+    </section>
   );
 }
 
@@ -327,6 +355,7 @@ export function WeekReview({
   const chosen = dayIds.length + itemIds.length;
   const save = (items: string[], days: string[], which: "save" | "keep" = "save") =>
     void run(which, () => applyProposal(proposal.id, items, false, days), () => setSaved(items.length + days.length));
+  const askAgain = () => void run("rebuild", () => (proposal.nextWeek ? askCoachAgain() : buildMyWeekPlan()));
   const set = (id: string, on: boolean) => setOff((o) => ({ ...o, [id]: !on }));
 
   return (
@@ -351,14 +380,20 @@ export function WeekReview({
       <div className="border-t border-hairline pt-4">
         <SummaryBand summary={summary} />
       </div>
+      {proposal.focus ? <FocusPanel focus={proposal.focus} off={off} /> : null}
       {banners}
 
       {total === 0 ? (
         <section className="flex flex-col gap-3 border-t border-hairline pt-4">
           <p className="text-sm font-medium text-ink">Nothing to change this week. Keep doing what you&apos;re doing.</p>
           <button type="button" disabled={!!busy} onClick={() => save([], [])} className="btn-primary w-full text-sm">
-            {busy ? "Saving…" : "Got it"}
+            {busy === "save" ? "Saving…" : "Got it"}
           </button>
+          {proposal.planWeek ? (
+            <button type="button" disabled={!!busy} onClick={askAgain} className="btn-secondary w-full text-sm">
+              {busy === "rebuild" ? "Planning… about a minute" : "Ask again"}
+            </button>
+          ) : null}
         </section>
       ) : (
         <section aria-label="Changes" className="flex flex-col">
@@ -459,7 +494,7 @@ export function WeekReview({
               {busy === "keep" ? "Saving…" : "Keep my plan"}
             </button>
             {proposal.planWeek ? (
-              <button type="button" disabled={!!busy} onClick={() => void run("rebuild", () => buildMyWeekPlan())} className="btn-secondary flex-1 !px-2">
+              <button type="button" disabled={!!busy} onClick={askAgain} className="btn-secondary flex-1 !px-2">
                 {busy === "rebuild" ? "Planning…" : "Ask again"}
               </button>
             ) : null}

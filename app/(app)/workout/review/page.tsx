@@ -8,6 +8,8 @@ import { addDays, localDayStartISO, localDate, prettyDate, todayLocal } from "@/
 import { AddInjury } from "@/components/app/injury-prompt";
 import { parseDayEdits } from "@/lib/day-edits";
 import { readRecap } from "@/lib/weekly-plan";
+import { sameFocus, toFocus } from "@/lib/focus";
+import { planParts, plannedSets } from "@/lib/focus-plan";
 import { countPRs, type PrSet } from "@/lib/training";
 import { getCurrentUser } from "@/lib/session";
 import { loadShareContext, weekShare } from "@/lib/share-data";
@@ -19,6 +21,7 @@ import {
   type ReviewSummary,
   type ReviewDay,
   type ReviewInjury,
+  type ReviewFocus,
 } from "@/components/app/week-review";
 
 // generateWeeklyReview calls the Anthropic API (up to 8k output tokens plus
@@ -55,7 +58,7 @@ export default async function WorkoutReviewPage() {
     if (prop) {
       const { data: items } = await supabase
         .from("proposal_items")
-        .select("id, program_exercise_id, field, old_value, new_value, rationale")
+        .select("id, program_exercise_id, exercise_id, field, old_value, new_value, rationale")
         .eq("user_id", user.id)
         .eq("proposal_id", prop.id as string);
 
@@ -95,7 +98,9 @@ export default async function WorkoutReviewPage() {
         const show = (v: string) =>
           field === "suggested_load_value" && v !== "" && Number.isFinite(Number(v))
             ? formatLoad(Number(v), lt) || v
-            : v;
+            : field === "prescribed_sets" && /^\d+$/.test(v)
+              ? `${v} ${v === "1" ? "set" : "sets"}`
+              : v;
         const o = Number(oldV);
         const n = Number(newV);
         const isLoad = field === "suggested_load_value" && Number.isFinite(o) && Number.isFinite(n) && oldV !== "";
@@ -158,12 +163,53 @@ export default async function WorkoutReviewPage() {
         windowEnd = status.weekStartISO;
       }
 
+      // "Your focus": sets a week in the program now, and what each ticked change adds.
+      const recap = readRecap(prop.recap);
+      const forParts = recap?.focus ?? [];
+      const { data: persona } = await supabase.from("profiles").select("coach_persona").eq("id", user.id).maybeSingle();
+      const focusNow = toFocus(persona?.coach_persona);
+      let focus: ReviewFocus | null = null;
+      if (persona && (forParts.length || focusNow.length)) {
+        const ids = (baseDays ?? []).map((d) => d.id as string);
+        const { data: rows } = ids.length
+          ? await supabase.from("program_exercises").select("id, exercise_id, prescribed_sets").eq("user_id", user.id).in("program_day_id", ids)
+          : { data: [] };
+        const exIds = Array.from(new Set((rows ?? []).map((r) => r.exercise_id as string)));
+        const { data: exs } = exIds.length ? await supabase.from("exercises").select("id, name, category").eq("user_id", user.id).in("id", exIds) : { data: [] };
+        const partsBy = new Map((exs ?? []).map((e) => [e.id as string, planParts(e.name as string, (e.category as string | null) ?? null)]));
+        const plan = (rows ?? []).map((r) => ({
+          id: r.id as string,
+          ex: r.exercise_id as string,
+          day: "",
+          sets: r.prescribed_sets == null ? null : Number(r.prescribed_sets),
+          parts: partsBy.get(r.exercise_id as string) ?? [],
+        }));
+        const week = plannedSets(plan);
+        focus = {
+          changed: !sameFocus(forParts, focusNow),
+          parts: forParts.map((part) => ({
+            part,
+            now: week[part],
+            by: Object.fromEntries(
+              (items ?? []).flatMap((it) => {
+                const row = plan.find((r) => r.id === it.program_exercise_id);
+                const to = Number(it.new_value);
+                // Edited since the plan was made: approving skips it, so it doesn't count.
+                const live = row && String(row.sets ?? "") === String(it.old_value ?? "") && (!it.exercise_id || it.exercise_id === row.ex);
+                return it.field === "prescribed_sets" && live && row.sets != null && row.parts.includes(part) && Number.isFinite(to) ? [[it.id as string, to - row.sets]] : [];
+              })
+            ),
+          })),
+        };
+      }
+
       proposal = {
+        focus,
         id: prop.id as string,
         summary: (prop.summary as string | null) ?? "",
         items: reviewItems,
         days: reviewDays,
-        recap: readRecap(prop.recap),
+        recap,
         planWeek: (prop.plan_week_start as string | null) ?? null,
         nextWeek: !!prop.plan_week_start && (prop.plan_week_start as string) > status.weekStartedOn,
         currentWeek,

@@ -12,7 +12,13 @@ export const PROPOSAL_FIELDS = [
 ] as const;
 export type ProposalField = (typeof PROPOSAL_FIELDS)[number];
 
+// Why an item changes: room = only to make room for a focus area; ease = pain,
+// illness, fatigue or an injury; other = anything else.
+export const ITEM_REASONS = ["room", "ease", "other"] as const;
+export type ItemReason = (typeof ITEM_REASONS)[number];
+
 export type ProposedItem = {
+  reason?: ItemReason;
   ref: number;
   field: ProposalField;
   old_value: string;
@@ -56,8 +62,9 @@ export const PROPOSAL_JSON_SCHEMA = {
           old_value: { type: "string" },
           new_value: { type: "string" },
           rationale: { type: "string" },
+          reason: { type: "string", enum: [...ITEM_REASONS] },
         },
-        required: ["ref", "field", "old_value", "new_value", "rationale"],
+        required: ["ref", "field", "old_value", "new_value", "rationale", "reason"],
       },
     },
     day_plans: {
@@ -157,7 +164,7 @@ export function validateProposal(input: unknown, maxRef: number, dayIndexes: Set
       PROPOSAL_FIELDS.includes(field) &&
       newValue.length > 0
     ) {
-      items.push({ ref, field, old_value: oldValue, new_value: newValue, rationale });
+      items.push({ ref, field, old_value: oldValue, new_value: newValue, rationale, reason: ITEM_REASONS.find((r) => r === it.reason) ?? "other" });
     }
   }
 

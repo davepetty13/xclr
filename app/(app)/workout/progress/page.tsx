@@ -12,6 +12,7 @@ import { MuscleMap } from "@/components/app/muscle-map";
 import { ProgressTabs } from "@/components/app/progress-tabs";
 import { muscleWeek, type LoggedSet } from "@/lib/muscle-week";
 import { toFigure } from "@/lib/figure";
+import { loadFocus } from "@/lib/focus-data";
 
 // The last 7 days, home sessions included. Null when the read failed, so a bad
 // connection never shows as "Not trained".
@@ -57,6 +58,7 @@ export default async function WorkoutProgressPage() {
   if (!user) return null;
   const tz = await getUserTz(supabase, user.id);
   const muscles = loadMuscles(supabase, user.id, tz);
+  const focusData = loadFocus(supabase, user.id, todayLocal(tz)).catch(() => null);
 
   const { data: setLogs } = await supabase
     .from("set_logs")
@@ -144,10 +146,10 @@ export default async function WorkoutProgressPage() {
 
   exercises.sort((a, b) => a.name.localeCompare(b.name));
 
-  const { week, figure } = await muscles;
+  const [{ week, figure }, focus] = await Promise.all([muscles, focusData]);
   return (
     <ProgressTabs
-      muscles={week ? <MuscleMap week={week} figure={figure} /> : <p role="alert" className="text-base text-ink">Couldn&apos;t load your sets. Check your connection and open this again.</p>}
+      muscles={week ? <MuscleMap week={week} figure={figure} focus={focus} /> : <p role="alert" className="text-base text-ink">Couldn&apos;t load your sets. Check your connection and open this again.</p>}
       strength={<ProgressView exercises={exercises} />}
     />
   );

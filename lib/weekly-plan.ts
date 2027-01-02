@@ -26,6 +26,9 @@ import { healthAverages, readShareWithCoach } from "@/lib/health";
 import { inQuietHours, readPrefs } from "@/lib/notify-prefs";
 import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { pushToUser } from "@/lib/push";
+import { cleanFocus, restingParts, ruledOut, toFocus } from "@/lib/focus";
+import { fitFocus, focusText, planParts, raisedParts, type PlanRow } from "@/lib/focus-plan";
+import type { Part } from "@/lib/muscle-parts";
 
 type Supa = ReturnType<typeof createClient>;
 
@@ -44,6 +47,8 @@ export type PlanRecap = {
   notes: string[];
   skipped: number;
   watch: number;
+  focus?: Part[]; // the focus areas this plan was made for
+  raised?: Part[]; // the ones it gives more sets
 };
 
 export function buildRecap(r: {
@@ -56,6 +61,8 @@ export function buildRecap(r: {
   from?: string | null;
   to?: string | null;
   done?: string[];
+  focus?: Part[];
+  raised?: Part[];
 }): PlanRecap {
   const seen = new Set<string>();
   const notes: string[] = [];
@@ -77,6 +84,8 @@ export function buildRecap(r: {
     notes,
     skipped: r.skipped,
     watch: r.watch,
+    focus: r.focus ?? [],
+    raised: r.raised ?? [],
   };
 }
 
@@ -95,6 +104,8 @@ export function readRecap(v: unknown): PlanRecap | null {
     notes: Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === "string").slice(0, 6) : [],
     skipped: n(r.skipped),
     watch: n(r.watch),
+    focus: cleanFocus(r.focus),
+    raised: cleanFocus(r.raised),
   };
 }
 
@@ -205,10 +216,11 @@ export async function runWeeklyReview(
 
   const { data: exRows } = await supabase
     .from("exercises")
-    .select("id, name")
+    .select("id, name, category")
     .eq("user_id", user.id);
   const nameById = new Map<string, string>();
   for (const e of exRows ?? []) nameById.set(e.id as string, e.name as string);
+  const kindById = new Map((exRows ?? []).map((e) => [e.id as string, (e.category as string | null) ?? null]));
 
   // The week's sessions (and their notes), then their sets.
   let sessQ = supabase
@@ -483,11 +495,16 @@ export async function runWeeklyReview(
     .filter((n) => Number.isFinite(n) && n > 0);
   // Watch / phone data goes to the coach only with "Share with my coach" on.
   // Resting heart rate is never sent.
-  const { data: me } = await supabase
+  const { data: me, error: meErr } = await supabase
     .from("profiles")
-    .select("display_name, health_sync_fields, primary_goal, goals, sports, equipment")
+    .select("display_name, health_sync_fields, primary_goal, goals, sports, equipment, coach_persona")
     .eq("id", user.id)
     .maybeSingle();
+  // Without the profile the coach would plan with no goals, gear or focus areas.
+  if (meErr) {
+    console.error(`[weekly plan] profile: ${meErr.message}`);
+    return { ok: false, error: "Couldn't read your profile. Try again." };
+  }
   const shareHealth = readShareWithCoach(me?.health_sync_fields);
   const activity = shareHealth ? await healthAverages(supabase, user.id, fromDate, toDate ?? null) : null;
   const avgSleep = sleepVals.length
@@ -539,7 +556,52 @@ export async function runWeeklyReview(
   const everyday = (Array.isArray(me?.sports) ? (me?.sports as unknown[]) : [])
     .filter((v): v is string => typeof v === "string" && EVERYDAY_VALUES.includes(v))
     .map((v) => EVERYDAY_ACTIVITY.find((o) => o.value === v)?.label ?? v);
+
+  // Focus areas: what may get more sets now. Nothing for a resting muscle, nothing
+  // twice in one week, and nothing at all when injuries couldn't be read.
+  const picked = toFocus(me?.coach_persona);
+  const restNotes = [
+    ...notebook.injuries.map((i) => ({ title: i.title, avoid: i.avoid, until: i.until })),
+    ...notebook.health.map((h) => ({ title: h.title, avoid: h.avoid, until: null })),
+  ];
+  const resting = restingParts(restNotes).map((r) => r.part);
+  // Every plan approved for this week counts, not only the newest.
+  const { data: approvedNow, error: approvedErr } = await supabase
+    .from("progression_proposals")
+    .select("recap")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("plan_week_start", planWeek)
+    .eq("status", "approved");
+  const raised = (approvedNow ?? []).flatMap((p) => readRecap(p.recap)?.raised ?? []);
+  const holdAll = notebook.failed || !!approvedErr;
+  const active = holdAll ? [] : picked.filter((p) => !resting.includes(p) && !raised.includes(p));
+  const { data: lastApproved } = await supabase
+    .from("progression_proposals")
+    .select("recap")
+    .eq("user_id", user.id)
+    .eq("program_id", program.id)
+    .eq("status", "approved")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const endedFocus = (readRecap(lastApproved?.recap)?.focus ?? []).filter((p) => !picked.includes(p));
+  const planRows: PlanRow[] = progEx.map((pe) => {
+    const name = nameById.get(pe.exercise_id as string) ?? "";
+    const parts = planParts(name, kindById.get(pe.exercise_id as string) ?? null);
+    return { day: pe.program_day_id as string, sets: pe.prescribed_sets == null ? null : Number(pe.prescribed_sets), parts, rested: ruledOut(name, parts, restNotes) };
+  });
+
   const ctx: ReviewContext = {
+    focus: focusText({
+      picked,
+      active,
+      // Injuries or this week's plans couldn't be read: hold everything.
+      resting: holdAll ? picked : picked.filter((p) => resting.includes(p)),
+      ended: endedFocus,
+      rows: planRows,
+      names: exercises.map((e) => e.name),
+    }),
     goals_line: goalsLine(me?.primary_goal, me?.goals),
     everyday,
     exercises,
@@ -597,6 +659,19 @@ export async function runWeeklyReview(
   const parsed = validateProposal(r.data, exercises.length, new Set(Array.from(dayInfo.values()).map((d) => d.index)));
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const proposal = parsed.proposal;
+  // The focus rules are kept here, not just asked for.
+  proposal.items = fitFocus(proposal.items, planRows, { picked, focus: active, ended: holdAll ? [] : endedFocus });
+  if (picked.length)
+    for (const dp of proposal.day_plans) {
+      // A whole-day plan can't slip in more sets of an exercise the day already has.
+      const dayId = Array.from(dayInfo.entries()).find(([, d]) => d.index === dp.day)?.[0];
+      for (const e of dp.exercises) {
+        const ref = progEx.findIndex((pe) => pe.program_day_id === dayId && (nameById.get(pe.exercise_id as string) ?? "").toLowerCase() === e.name.toLowerCase());
+        if (ref < 0 || e.sets == null || planRows[ref].sets == null) continue;
+        const item = proposal.items.find((it) => it.ref === ref && it.field === "prescribed_sets");
+        e.sets = Math.min(e.sets, Math.max(1, item ? Number(item.new_value) : planRows[ref].sets!));
+      }
+    }
 
   // Save the NEW proposal first. Old pending proposals are only removed once
   // the new one (and all its items) saved — a failure never loses a review.
@@ -619,6 +694,8 @@ export async function runWeeklyReview(
         notes: [...skipped.map((k) => k.note).filter((n): n is string => !!n), ...notes],
         skipped: skipped.length,
         watch: watchWorkouts.length,
+        focus: picked,
+        raised: raisedParts(proposal.items, planRows, active),
         from: fromDate,
         to: toDate ? addDays(toDate, -1) : today,
         done: (sessRows ?? [])

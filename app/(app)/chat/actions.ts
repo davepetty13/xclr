@@ -2,6 +2,10 @@
 
 import { onlyAsking } from "@/lib/asking";
 import { RECIPE_FIELDS, gramsLabel, joinNumbers, matchRecipe, matchRecipes, portion, sameDish, toRecipe, type Recipe } from "@/lib/recipes";
+import { saveFocus } from "@/app/(app)/profile/focus/actions";
+import { MAX_FOCUS, focusNames, restShort, sameFocus, savedLine, toFocus } from "@/lib/focus";
+import { loadFocus } from "@/lib/focus-data";
+import { PARTS } from "@/lib/muscle-parts";
 import { loadNotebook, notebookText } from "@/lib/coach-notebook";
 import { createClient } from "@/lib/supabase/server";
 import { AI_BUDGET_SECONDS, MODELS } from "@/lib/anthropic";
@@ -503,6 +507,7 @@ async function buildCoachContext(
     display_name: profile?.display_name ?? "there",
     primary_goal: profile?.primary_goal ?? "general_health",
     goals_line: goalsLine(profile?.primary_goal, profile?.goals),
+    focus_line: focusNames(toFocus(profile?.coach_persona)),
     weight_unit: profile?.weight_unit === "lbs" ? "lbs" : "kg",
     calorie_target: Number(profile?.daily_calorie_target) || 2200,
     protein_target: Number(profile?.daily_protein_target) || 150,
@@ -577,6 +582,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
   let todayFoodCard: Extract<ChatCard, { kind: "food" }> | null = null;
   let fixCard: Extract<ChatCard, { kind: "food_fixed" }> | null = null;
   let todayLog: { kind: "weight" } | { kind: "sleep"; minutes: number | null } | { kind: "workout"; sets: number } | null = null;
+  let focusLine = ""; // what happened to the focus areas this turn
   let callCoach = askOnly;
   let parsed: ParsedInput | null = null;
 
@@ -1012,6 +1018,38 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
       }
     }
 
+    // Focus areas: a setting for the next weekly plan, which is approved first.
+    if (parsed.focus_change) {
+      const f = parsed.focus_change;
+      const now = await loadFocus(supabase, userId, win.date).catch(() => null);
+      const want = PARTS.filter((p) =>
+        f.action === "clear" ? false : f.action === "only" ? f.muscles.includes(p) : f.action === "remove" ? now?.picked.includes(p) && !f.muscles.includes(p) : now?.picked.includes(p) || f.muscles.includes(p)
+      );
+      const say = (t: string) => (focusLine = t);
+      if (!now) failed.push("your focus areas");
+      else if (f.action === "remove" && !f.muscles.some((p) => now.picked.includes(p)))
+        say(`${focusNames(f.muscles)} ${f.muscles.length > 1 ? "weren't" : "wasn't"} a focus.${now.picked.length ? ` Your focus is ${focusNames(now.picked).toLowerCase()}.` : ""}`);
+      else if (want.length > MAX_FOCUS)
+        say(
+          now.picked.length && f.action === "add"
+            ? `Two focus areas at most, and you have ${focusNames(now.picked).toLowerCase()}. Which two do you want?`
+            : "Two focus areas at most, so there's room to take sets from. Which two do you want?"
+        );
+      else if (sameFocus(want, now.picked)) say(want.length ? `Your focus is already ${focusNames(want).toLowerCase()}.` : "You have no focus areas right now.");
+      else {
+        const r = await saveFocus(want);
+        if (!r.ok) failed.push("your focus areas");
+        else {
+          const rest = now.resting.filter((x) => want.includes(x.part) && !now.picked.includes(x.part));
+          const line = savedLine(want, now.waiting).replace(/^Saved\. /, "");
+          justLogged.push(want.length ? `saved focus areas: ${focusNames(want)} (for the next weekly plan, approved first)` : "turned focus areas off");
+          say(`${want.length ? `Your focus is ${focusNames(want).toLowerCase()} now.` : "No focus areas now."} ${rest.length ? rest.map(restShort).join(" ") : line}`);
+        }
+      }
+    }
+
+    if (focusLine) lines.push(focusLine);
+
     // Health note → consent-gated proposal.
     if (parsed.health_update) {
       const { data: prof } = await supabase
@@ -1054,7 +1092,7 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
       }
     }
 
-    const extracted = hasLoggable || !!fixPlan || !!parsed.goal_change || !!parsed.health_update;
+    const extracted = hasLoggable || !!fixPlan || !!parsed.goal_change || !!parsed.focus_change || !!parsed.health_update;
     callCoach = parsed.is_question || !extracted;
   }
 
@@ -1090,7 +1128,8 @@ export async function sendChatMessage(text: string, mode: ChatMode = "log"): Pro
     const ctx = await buildCoachContext(supabase, userId, win, totals, justLogged);
     const coach = await askCoach(supabase, userId, clean, ctx, deadline);
     if (coach.ok) {
-      reply = coach.text;
+      // What happened to the focus areas is never lost behind the coach's answer.
+      reply = focusLine ? `${focusLine} ${coach.text}` : coach.text;
     } else if (!wroteSomething) {
       // Nothing was written this turn → fail loudly so it's safe to resend.
       return { ok: false, error: coach.error, limited: coach.limited };

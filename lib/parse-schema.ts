@@ -5,6 +5,7 @@
 
 import { LOAD_TYPES, type LoadType } from "@/lib/program-schema";
 import { GOALS, isGoal, type Goal } from "@/lib/goal-change";
+import { PARTS, type Part } from "@/lib/muscle-parts";
 
 export const MEALS = ["breakfast", "brunch", "lunch", "dinner", "snack"] as const;
 
@@ -51,6 +52,9 @@ export type ParsedSleep = { duration_min: number | null; quality: number | null 
 export const HEALTH_ACTIONS = ["add", "update", "resolve"] as const;
 export type HealthAction = (typeof HEALTH_ACTIONS)[number];
 
+export const FOCUS_ACTIONS = ["add", "remove", "only", "clear"] as const;
+export type ParsedFocusChange = { action: (typeof FOCUS_ACTIONS)[number]; muscles: Part[] };
+
 export type ParsedGoalChange = { goal: Goal; goal_weight_kg: number | null };
 export const AVOID_KEYS = ["running", "leg_work", "jumping", "heavy_lifting", "upper_body"] as const;
 export type ParsedHealthUpdate = {
@@ -71,6 +75,7 @@ export type ParsedInput = {
   // True when the message asks something or wants conversation (the coach answers).
   is_question: boolean;
   goal_change: ParsedGoalChange | null;
+  focus_change: ParsedFocusChange | null;
   health_update: ParsedHealthUpdate | null;
   correction: ParsedCorrection | null;
   needs_clarification: string | null;
@@ -155,6 +160,15 @@ export const PARSE_JSON_SCHEMA = {
       },
       required: ["goal", "goal_weight_kg"],
     },
+    focus_change: {
+      type: ["object", "null"],
+      additionalProperties: false,
+      properties: {
+        action: { type: "string", enum: [...FOCUS_ACTIONS] },
+        muscles: { type: "array", items: { type: "string", enum: [...PARTS] } },
+      },
+      required: ["action", "muscles"],
+    },
     health_update: {
       type: ["object", "null"],
       additionalProperties: false,
@@ -192,6 +206,7 @@ export const PARSE_JSON_SCHEMA = {
     "log_date",
     "is_question",
     "goal_change",
+    "focus_change",
     "health_update",
     "correction",
     "needs_clarification",
@@ -320,6 +335,14 @@ export function normalizeParse(input: unknown): ParsedInput {
     }
   }
 
+  let focus_change: ParsedFocusChange | null = null;
+  if (root.focus_change && typeof root.focus_change === "object") {
+    const f = root.focus_change as Record<string, unknown>;
+    const action = FOCUS_ACTIONS.find((a) => a === f.action);
+    const muscles = PARTS.filter((p) => Array.isArray(f.muscles) && f.muscles.includes(p));
+    if (action && (muscles.length || action === "clear")) focus_change = { action, muscles };
+  }
+
   let health_update: ParsedHealthUpdate | null = null;
   if (root.health_update && typeof root.health_update === "object") {
     const h = root.health_update as Record<string, unknown>;
@@ -370,6 +393,7 @@ export function normalizeParse(input: unknown): ParsedInput {
       : null,
     is_question: root.is_question === true,
     goal_change,
+    focus_change,
     health_update,
     correction,
     needs_clarification: str(root.needs_clarification),
